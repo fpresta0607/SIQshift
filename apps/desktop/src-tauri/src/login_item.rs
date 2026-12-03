@@ -335,8 +335,8 @@ mod tests {
             .join(AGENT_PLIST_NAME);
 
         // Act
-        let agent: LaunchAgent = plist::from_file(&path)
-            .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+        let agent: LaunchAgent =
+            plist::from_file(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
 
         // Assert
         assert_eq!(
