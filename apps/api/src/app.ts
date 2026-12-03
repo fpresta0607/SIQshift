@@ -19,6 +19,7 @@ import {
 } from "./auth.js";
 import type { AppConfig } from "./env.js";
 import { AppError, handleAppError, jsonError } from "./errors.js";
+import { ACCOUNT_REQUEST_LIMIT, INVITE_ATTEMPT_LIMIT, createRequestLimiter, type RequestLimiter } from "./request-limits.js";
 import type {
   ActivitySegmentRepository,
   AgentRepository,
@@ -153,10 +154,13 @@ function parseAuthorizationHeader(header: string | undefined): string {
 export function createIdentityMiddleware(
   dependencies: Pick<CreateAppDependencies, "config" | "keys">,
   clock: () => Date = () => new Date(),
+  limitRequests?: RequestLimiter,
 ): MiddlewareHandler<ApiEnvironment> {
   return async (context, next) => {
     const token = parseAuthorizationHeader(context.req.header("authorization"));
-    context.set("authenticatedIdentity", await verifyIdentity(token, dependencies.keys, dependencies.config, clock()));
+    const identity = await verifyIdentity(token, dependencies.keys, dependencies.config, clock());
+    limitRequests?.(context, identity.authUserId);
+    context.set("authenticatedIdentity", identity);
     await next();
   };
 }
@@ -164,14 +168,20 @@ export function createIdentityMiddleware(
 export function createAuthenticationMiddleware(
   dependencies: Pick<CreateAppDependencies, "config" | "keys" | "accounts">,
   clock: () => Date = () => new Date(),
+  limitRequests?: RequestLimiter,
 ): MiddlewareHandler<ApiEnvironment> {
-  const identify = createIdentityMiddleware(dependencies, clock);
-  return async (context, next) => identify(context, async () => {
-    const user = await dependencies.accounts.resolve(context.get("authenticatedIdentity"));
-    context.set("authenticatedUser", user);
-    context.set("authenticatedSubject", { userId: user.id, organizationId: user.organizationId, role: user.role });
-    await next();
-  });
+  const identify = createIdentityMiddleware(dependencies, clock, limitRequests);
+  return async (context, next) => {
+    // A route group registers this on `/x` and on `/x/*`, and Hono runs both
+    // for `/x` itself: one request is verified, resolved and counted once.
+    if (context.get("authenticatedSubject") !== undefined) return next();
+    return identify(context, async () => {
+      const user = await dependencies.accounts.resolve(context.get("authenticatedIdentity"));
+      context.set("authenticatedUser", user);
+      context.set("authenticatedSubject", { userId: user.id, organizationId: user.organizationId, role: user.role });
+      await next();
+    });
+  };
 }
 
 export function getAuthenticatedSubject(context: Context<ApiEnvironment>): AuthenticatedSubject {
@@ -185,7 +195,13 @@ export function getAuthenticatedSubject(context: Context<ApiEnvironment>): Authe
 export function createApp(dependencies: CreateAppDependencies): Hono<ApiEnvironment> {
   const app = new Hono<ApiEnvironment>();
   const clock = dependencies.clock ?? (() => new Date());
-  const authenticate = createAuthenticationMiddleware(dependencies, clock);
+  // One budget per signed-in account across every route, and a far smaller
+  // one for invite codes, since a code is all it takes to join a workspace.
+  const limitAccountRequests = createRequestLimiter(ACCOUNT_REQUEST_LIMIT, clock);
+  const limitInviteAttempts = createRequestLimiter(INVITE_ATTEMPT_LIMIT, clock);
+  const countInviteAttempt = (context: Context<ApiEnvironment>): void =>
+    limitInviteAttempts(context, context.get("authenticatedIdentity").authUserId);
+  const authenticate = createAuthenticationMiddleware(dependencies, clock, limitAccountRequests);
   const bodyLimitBytes = dependencies.bodyLimitBytes ?? 1_048_576;
 
   app.onError(handleAppError);
@@ -232,7 +248,7 @@ export function createApp(dependencies: CreateAppDependencies): Hono<ApiEnvironm
 
   // Sent once after sign-up. Identity-only auth, because the invite code in the
   // body decides which organization this account is about to land in.
-  app.use("/accounts", createIdentityMiddleware(dependencies, clock));
+  app.use("/accounts", createIdentityMiddleware(dependencies, clock, limitAccountRequests));
   app.post("/accounts", async (context) => {
     let body: unknown = {};
     try {
@@ -254,6 +270,7 @@ export function createApp(dependencies: CreateAppDependencies): Hono<ApiEnvironm
 
     let inviteCode: string | undefined;
     if (input.data.inviteCode !== undefined && input.data.inviteCode !== null) {
+      countInviteAttempt(context);
       const normalized = normalizeInviteCode(input.data.inviteCode);
       if (normalized === null) throw new AppError("validation_error", "That invite code is not in the right format.");
       inviteCode = normalized;
@@ -272,6 +289,7 @@ export function createApp(dependencies: CreateAppDependencies): Hono<ApiEnvironm
     if (dependencies.accounts.previewOrganizationJoin === undefined) {
       throw new AppError("internal_error", "Workspace preflight is unavailable.");
     }
+    countInviteAttempt(context);
     let body: unknown;
     try {
       body = await context.req.json();
@@ -289,6 +307,7 @@ export function createApp(dependencies: CreateAppDependencies): Hono<ApiEnvironm
     return context.json(organizationResponseSchema.parse({ organization }));
   });
   app.post("/organization/join", async (context) => {
+    countInviteAttempt(context);
     let body: unknown;
     try {
       body = await context.req.json();
