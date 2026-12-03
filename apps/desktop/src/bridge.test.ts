@@ -871,4 +871,13 @@ describe("defaultBridge", () => {
     // Assert
     await expect(result).rejects.toMatchObject({ kind: "unknown" });
   });
+
+  it("offers no view-preferences calls, since no desktop screen reads the saved view state (issue 232)", () => {
+    // Act
+    const methods = Object.keys(defaultBridge);
+
+    // Assert
+    expect(methods).not.toContain("preferencesGet");
+    expect(methods).not.toContain("preferencesSet");
+  });
 });

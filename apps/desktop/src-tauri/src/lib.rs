@@ -52,7 +52,7 @@ use tokio::sync::Mutex;
 use api::{
     AgentShiftCursor, AgentShiftRows, AgentShifts, AgentShiftsQuery, ApiClient, ApiResult,
     BridgeError, ErrorKind, LiveAgentSessions, MeStats, Organization, ProjectUsage,
-    RepositoryChoice, TimerProject, TimerUser, ViewPreferences, WorkspaceReport,
+    RepositoryChoice, TimerProject, TimerUser, WorkspaceReport,
 };
 use monitor::{MonitorSettings, MonitorStatus, SettingsPatch};
 use recovery::RecoveryState;
@@ -857,37 +857,6 @@ async fn project_update(
 }
 
 #[tauri::command]
-async fn preferences_get(state: State<'_, AppState>) -> ApiResult<ViewPreferences> {
-    let access_token = state.access_token().await?;
-    state.client.view_preferences(&access_token).await
-}
-
-#[derive(serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ViewPreferencesInput {
-    #[serde(default)]
-    scope: Option<String>,
-    #[serde(default)]
-    range: Option<String>,
-}
-
-#[tauri::command]
-async fn preferences_set(
-    state: State<'_, AppState>,
-    input: ViewPreferencesInput,
-) -> ApiResult<ViewPreferences> {
-    let access_token = state.access_token().await?;
-    state
-        .client
-        .set_view_preferences(
-            &access_token,
-            input.scope.as_deref(),
-            input.range.as_deref(),
-        )
-        .await
-}
-
-#[tauri::command]
 async fn project_usage(state: State<'_, AppState>, id: String) -> ApiResult<ProjectUsage> {
     let access_token = state.access_token().await?;
     state.client.project_usage(&access_token, &id).await
@@ -1432,8 +1401,6 @@ pub fn run() {
             project_repositories,
             project_update,
             project_usage,
-            preferences_get,
-            preferences_set,
             project_delete,
         ])
         .build(tauri::generate_context!())

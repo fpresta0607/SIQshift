@@ -273,13 +273,6 @@ export type MeStatsHourlyBucket = {
   agentSeconds: number;
 };
 
-/// The server's saved dashboard view state. No screen of this app reads it:
-/// no screen offers a scope, and each surface offers its own ranges on purpose.
-export type ViewPreferences = {
-  scope: string;
-  range: string;
-};
-
 /// What deleting a project takes with it.
 export type ProjectUsage = {
   sessionCount: number;
@@ -453,9 +446,6 @@ export interface TimerBridge {
   logout(): Promise<void>;
   /// The caller's workspace: its name and invite code.
   orgOverview(): Promise<OrganizationOverview>;
-  /// The server's saved view state; no screen of this app reads it.
-  preferencesGet(): Promise<ViewPreferences>;
-  preferencesSet(input: { scope?: string; range?: string }): Promise<ViewPreferences>;
   orgJoin(inviteCode: string): Promise<OrganizationOverview>;
   /// Renames the caller's workspace. Whether this member may is the server's
   /// call, and a refusal rejects with its own sentence.
@@ -1192,11 +1182,6 @@ export const decodeLiveAgentSessions = (value: unknown): LiveAgentSessions => {
   };
 };
 
-export const decodeViewPreferences = (value: unknown): ViewPreferences => {
-  const candidate = record(value);
-  return { scope: string(candidate.scope), range: string(candidate.range) };
-};
-
 export const decodeProjectUsage = (value: unknown): ProjectUsage => {
   const candidate = record(value);
   return {
@@ -1240,8 +1225,6 @@ export const defaultBridge: TimerBridge = {
   signup: (input) => invokeDecoded("auth_signup", decodeAccountSnapshot, { input }),
   logout: () => invokeDecoded("auth_logout", decodeVoid),
   orgOverview: () => invokeDecoded("org_overview", decodeOrganizationOverview),
-  preferencesGet: () => invokeDecoded("preferences_get", decodeViewPreferences),
-  preferencesSet: (input) => invokeDecoded("preferences_set", decodeViewPreferences, { input }),
   orgJoin: (inviteCode) => invokeDecoded("org_join", decodeOrganizationOverview, { input: { inviteCode } }),
   orgRename: (name) => invokeDecoded("org_rename", decodeOrganizationOverview, { input: { name } }),
   monitorStatus: () => invokeDecoded("monitor_status", decodeMonitorStatus),

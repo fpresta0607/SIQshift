@@ -778,17 +778,6 @@ pub struct MeStatsAgentSplit {
     pub duration_seconds: u64,
 }
 
-/// The server's saved dashboard view state. This app's screens read none of
-/// it: no screen offers a project scope since issue 220, and the two surfaces
-/// offer different ranges on purpose (this app's "this week" is a calendar
-/// week, the dashboard's "7d" is a rolling one).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ViewPreferences {
-    pub scope: String,
-    pub range: String,
-}
-
 /// What deleting a project takes with it, as `/projects/:id/usage` reports it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1384,44 +1373,6 @@ impl ApiClient {
             icon: body.icon,
             created_at: body.created_at,
         })
-    }
-
-    /// The shared dashboard view state.
-    pub async fn view_preferences(&self, access_token: &str) -> ApiResult<ViewPreferences> {
-        self.get_json(access_token, "/me/preferences").await
-    }
-
-    /// Writes the shared view state. Absent fields are left as they were, so
-    /// this app can move the scope without claiming anything about the range
-    /// the dashboard is showing.
-    pub async fn set_view_preferences(
-        &self,
-        access_token: &str,
-        scope: Option<&str>,
-        range: Option<&str>,
-    ) -> ApiResult<ViewPreferences> {
-        let mut body = serde_json::Map::new();
-        if let Some(scope) = scope {
-            body.insert("scope".into(), serde_json::json!(scope));
-        }
-        if let Some(range) = range {
-            body.insert("range".into(), serde_json::json!(range));
-        }
-        let response = self
-            .http
-            .put(format!("{}/me/preferences", self.api_base_url))
-            .bearer_auth(access_token)
-            .json(&serde_json::Value::Object(body))
-            .send()
-            .await
-            .map_err(|error| classify_transport(&error))?;
-        if !response.status().is_success() {
-            return Err(classify_api_error(response).await);
-        }
-        response
-            .json()
-            .await
-            .map_err(|_| BridgeError::unknown("The preferences response could not be read."))
     }
 
     /// The member's own repositories that no folder link of theirs claims yet.
