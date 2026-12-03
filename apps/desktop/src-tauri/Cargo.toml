@@ -48,6 +48,8 @@ updater-reqwest = { package = "reqwest", version = "0.13", default-features = fa
 # The updater builds that client with `rustls-no-provider` and installs ring
 # first, so the test has to install it too.
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
+# Reads the bundled launchd agent the way launchd does, as a property list.
+plist = "1"
 
 [dependencies]
 tauri = { version = "2", features = ["tray-icon"] }

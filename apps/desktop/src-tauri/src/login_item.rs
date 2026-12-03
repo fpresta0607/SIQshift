@@ -317,35 +317,37 @@ mod tests {
         assert_eq!(service.registered.get(), 0);
     }
 
-    fn compact(text: &str) -> String {
-        text.lines().map(str::trim).collect()
-    }
-
-    fn bundled_agent_plist() -> String {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("macos")
-            .join(AGENT_PLIST_NAME);
-        std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
+    #[derive(Debug, PartialEq, serde::Deserialize)]
+    #[serde(rename_all = "PascalCase")]
+    struct LaunchAgent {
+        label: String,
+        bundle_program: String,
+        program_arguments: Vec<String>,
+        run_at_load: bool,
     }
 
     #[test]
     fn the_agent_starts_this_executable_hidden_at_login() {
         // Arrange
         let executable = format!("Contents/MacOS/{}", env!("CARGO_PKG_NAME"));
-        let label = AGENT_PLIST_NAME.trim_end_matches(".plist");
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("macos")
+            .join(AGENT_PLIST_NAME);
 
         // Act
-        let plist = compact(&bundled_agent_plist());
+        let agent: LaunchAgent = plist::from_file(&path)
+            .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
 
         // Assert
-        assert!(plist.contains(&format!("<key>Label</key><string>{label}</string>")));
-        assert!(plist.contains(&format!(
-            "<key>BundleProgram</key><string>{executable}</string>"
-        )));
-        assert!(plist.contains(&format!(
-            "<key>ProgramArguments</key><array><string>{executable}</string><string>--hidden</string></array>"
-        )));
-        assert!(plist.contains("<key>RunAtLoad</key><true/>"));
+        assert_eq!(
+            agent,
+            LaunchAgent {
+                label: AGENT_PLIST_NAME.trim_end_matches(".plist").to_string(),
+                bundle_program: executable.clone(),
+                program_arguments: vec![executable, "--hidden".to_string()],
+                run_at_load: true,
+            }
+        );
     }
 
     #[test]

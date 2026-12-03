@@ -3633,6 +3633,7 @@ dependencies = [
  "objc2-core-foundation",
  "objc2-core-graphics",
  "objc2-foundation",
+ "plist",
  "png 0.18.1",
  "reqwest 0.12.28",
  "reqwest 0.13.4",
