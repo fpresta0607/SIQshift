@@ -242,8 +242,6 @@ const bridgeFor = (overrides: Partial<TimerBridge> = {}): TimerBridge => ({
   login: vi.fn().mockResolvedValue(account),
   signup: vi.fn().mockResolvedValue(account),
   logout: vi.fn().mockResolvedValue(undefined),
-  preferencesGet: vi.fn().mockResolvedValue({ scope: "all", range: "30d" }),
-  preferencesSet: vi.fn().mockResolvedValue({ scope: "all", range: "30d" }),
   orgOverview: vi.fn().mockResolvedValue({
     organization: { id: "00000000-0000-4000-8000-000000000900", name: "Lumen Studio", inviteCode: "ACDEF-GHJKM" },
   }),
@@ -1504,21 +1502,16 @@ describe("the today panel", () => {
 
 describe("the all-stats overlay scope", () => {
   it("offers no project scope select and fetches every project", async () => {
-    const bridge = bridgeFor({
-      preferencesGet: vi.fn().mockResolvedValue({ scope: otherProject.id, range: "30d" }),
-    });
+    const bridge = bridgeFor();
     const person = userEvent.setup();
     render(<App bridge={bridge} />);
 
     const panel = await openAllStats(person);
-    // The overlay reads everything and never touches the shared preference row.
     expect(within(panel).queryByLabelText("Project scope")).not.toBeInTheDocument();
     await waitFor(() => expect(bridge.workspaceReport).toHaveBeenLastCalledWith(
       expect.any(String),
       expect.any(String),
     ));
-    expect(bridge.preferencesGet).not.toHaveBeenCalled();
-    expect(bridge.preferencesSet).not.toHaveBeenCalled();
   });
 });
 
@@ -2286,9 +2279,7 @@ describe("the team board", () => {
 
   it("joins another workspace by invite code from settings", async () => {
     const bridge = bridgeFor({
-      preferencesGet: vi.fn().mockResolvedValue({ scope: "all", range: "30d" }),
-  preferencesSet: vi.fn().mockResolvedValue({ scope: "all", range: "30d" }),
-  orgOverview: vi.fn().mockResolvedValue({
+      orgOverview: vi.fn().mockResolvedValue({
         organization: { id: "00000000-0000-4000-8000-000000000900", name: "Lumen Studio", inviteCode: "ACDEF-GHJKM" },
       }),
     });
