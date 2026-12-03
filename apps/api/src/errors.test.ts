@@ -10,7 +10,7 @@ import { loggableError } from "./errors.js";
 import { createTestAuth } from "./test-tokens.js";
 
 const USER_ID = "e1c7e513-b094-4d4c-ae55-21790ae019a4";
-const WORKING_DIRECTORY = "C:\\Users\\someone\\clients\\acme-merger";
+const WORKING_DIRECTORY = "C:\\Users\\riley\\clients\\acme-merger";
 const COMMIT_SUBJECT = "draft the acme merger terms";
 const FAILED_QUERY = 'insert into "agent_sessions" ("cwd", "subject") values ($1, $2)';
 
