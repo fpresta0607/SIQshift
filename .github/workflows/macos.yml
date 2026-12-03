@@ -25,6 +25,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: apps/desktop/src-tauri
+      # The login agent the bundle carries is read by launchd, which skips a
+      # plist it cannot parse.
+      - run: plutil -lint apps/desktop/src-tauri/macos/com.siqshift.desktop.login.plist
       - run: cargo clippy --manifest-path apps/desktop/src-tauri/Cargo.toml --all-targets -- -D warnings
       - run: cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml
       # Starts the app the way login does (hidden, in the tray) and requires it

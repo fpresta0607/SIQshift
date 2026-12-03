@@ -299,9 +299,9 @@ export const workspaceReportResponseSchema = z
   .strict();
 
 /**
- * The one dashboard view state both surfaces share: the project scope and the
- * time range last picked, stored server-side so opening one app lands where
- * the other was. Last write wins.
+ * The saved dashboard view state, stored server-side. The web dashboard reads
+ * and writes its range only; the scope is still accepted, but no screen offers
+ * one since issue 220. Last write wins.
  */
 export const viewPreferencesSchema = z
   .object({

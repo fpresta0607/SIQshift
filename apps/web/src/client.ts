@@ -381,7 +381,7 @@ export function createClient(config: ClientConfig) {
       await apiRequest("/organization/claim-admin", { method: "POST" });
     },
 
-    /** The scope+range view state shared with the desktop app. */
+    /** The saved view state; the web dashboard reads and writes its range only. */
     preferences: () => json<ViewPreferences>("/me/preferences"),
     async updatePreferences(patch: ViewPreferencesUpdate): Promise<ViewPreferences> {
       const response = await apiRequest("/me/preferences", {

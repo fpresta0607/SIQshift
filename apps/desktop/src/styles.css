@@ -90,14 +90,11 @@ select {
 }
 select:disabled { opacity: .55; }
 
-/* Where time is filing, said in words above the clock: workspace, project,
-   and a plain text link to change it. */
+/* Where time is filing, said in words above the clock: workspace, project. */
 .filing-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .filing-where { display: grid; min-width: 0; gap: 1px; margin: 0; }
 .filing-org { color: var(--accent-green); font-size: .64rem; font-weight: 700; letter-spacing: .18em; text-transform: uppercase; opacity: .85; }
 .filing-project { display: flex; min-width: 0; align-items: center; gap: 7px; overflow: hidden; color: #ffffff; font-size: 1.05rem; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-.filing-change { flex: none; border: 1px solid var(--glass-border); border-radius: 999px; padding: 4px 12px; background: rgba(3, 5, 10, .5); color: var(--text-secondary); font-size: .7rem; letter-spacing: .04em; cursor: pointer; }
-.filing-change:hover, .filing-change:focus-visible { border-color: var(--accent-green); color: #ffffff; }
 
 /* The clock: a quiet label, the time itself as the page's largest element,
    then the day's total - which says "today" in words so it can never be read
@@ -112,29 +109,6 @@ select:disabled { opacity: .55; }
    outlived its markup. */
 .elapsed { display: block; margin: 10px 0 4px; font-size: clamp(3rem, 16vw, 5.4rem); font-variant-numeric: tabular-nums; font-weight: 800; letter-spacing: -.05em; line-height: .95; text-shadow: 0 0 22px rgba(0, 229, 155, .25); }
 .recording-card .elapsed { color: var(--accent-green); }
-
-/* Where time files: the account's projects as a list you pick exactly one of.
-   A tick rather than checkboxes, because a checkbox column reads as "you may
-   choose several" and you may not. */
-.filing-picker { display: grid; gap: 10px; margin-top: 12px; text-align: left; }
-.project-picker { display: grid; gap: 2px; max-height: 11rem; overflow-y: auto; border: 1px solid var(--glass-border); border-radius: var(--radius); padding: 4px; }
-.project-choice {
-  display: grid;
-  align-items: center;
-  gap: 8px;
-  grid-template-columns: 14px minmax(0, 1fr);
-  border: 0;
-  border-radius: 6px;
-  padding: 6px 7px;
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: .82rem;
-  letter-spacing: normal;
-  text-align: left;
-}
-.project-choice:hover { background: rgba(163, 179, 194, 0.1); color: #ffffff; }
-.project-choice[aria-checked="true"] { background: rgba(0, 229, 155, .1); color: #ffffff; }
-.project-tick { color: var(--accent-green); font-size: .8rem; line-height: 1; }
 
 .new-project-trigger { margin-top: 10px; border: 0; padding: 0; background: transparent; color: var(--text-secondary); font-size: .78rem; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; justify-self: start; }
 .new-project-trigger:hover, .new-project-trigger:focus-visible { color: #ffffff; }

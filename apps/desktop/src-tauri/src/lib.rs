@@ -19,6 +19,7 @@ pub mod git_evidence;
 // the git probes put each probe's whole process tree in one.
 #[cfg(windows)]
 pub mod kill_on_close_job;
+mod login_item;
 mod monitor;
 #[cfg(target_os = "macos")]
 #[doc(hidden)]
@@ -119,8 +120,6 @@ enum Snapshot {
         projects: Vec<TimerProject>,
         /// Where time lands when nothing else names a project.
         default_project_id: Option<String>,
-        /// The project the person pinned recording to, if they pinned one.
-        selected_project_id: Option<String>,
     },
 }
 
@@ -129,17 +128,12 @@ impl Snapshot {
         Self::SignedOut { kind: "signed-out" }
     }
 
-    fn account(
-        account: Account,
-        default_project_id: Option<String>,
-        selected_project_id: Option<String>,
-    ) -> Self {
+    fn account(account: Account, default_project_id: Option<String>) -> Self {
         Self::Account {
             kind: "ready",
             user: account.user,
             projects: account.projects,
             default_project_id,
-            selected_project_id,
         }
     }
 }
@@ -250,12 +244,7 @@ impl AppState {
                 .unwrap_or_default(),
         );
         self.monitor.set_default_project(default_project_id.clone());
-        let selected_project_id = self.monitor.status().await.selected_project_id;
-        Ok(Snapshot::account(
-            account,
-            default_project_id,
-            selected_project_id,
-        ))
+        Ok(Snapshot::account(account, default_project_id))
     }
 }
 
@@ -440,19 +429,6 @@ async fn auth_logout(state: State<'_, AppState>) -> ApiResult<()> {
     Ok(())
 }
 
-/// Pins recording to one project, or clears the pin so agent working
-/// directories and the default project decide again. The open session closes
-/// at its last active moment on the next tick, so a switch never backdates
-/// work into the project just chosen.
-#[tauri::command]
-async fn session_select_project(
-    state: State<'_, AppState>,
-    project_id: Option<String>,
-) -> ApiResult<MonitorStatus> {
-    state.monitor.select_project(project_id);
-    Ok(state.monitor.status().await)
-}
-
 #[tauri::command]
 async fn monitor_status(state: State<'_, AppState>) -> ApiResult<MonitorStatus> {
     Ok(state.monitor.status().await)
@@ -484,29 +460,49 @@ async fn browser_open_store(browser_id: String) -> ApiResult<()> {
         .map_err(|_| BridgeError::unknown("The extension store page could not be opened."))
 }
 
-/// Where the macOS grants are visible on disk: the login plist the autostart
-/// plugin names after the app, and the folders answer beside the monitor's
-/// own state.
-async fn permission_paths(
-    app: &tauri::AppHandle,
-    state: &AppState,
-) -> permissions::PermissionPaths {
-    let home = std::env::var_os("HOME")
+fn home_dir() -> PathBuf {
+    std::env::var_os("HOME")
         .map(PathBuf::from)
-        .unwrap_or_default();
-    let data_dir = state
+        .unwrap_or_default()
+}
+
+async fn app_data_dir(state: &AppState) -> PathBuf {
+    state
         .recovery_path
         .lock()
         .await
         .parent()
         .map(Path::to_path_buf)
-        .unwrap_or_default();
+        .unwrap_or_default()
+}
+
+/// The plist the autostart plugin names after the app, which is the login
+/// start before macOS 13 and what an update from an older build moves away
+/// from after it.
+fn legacy_login_plist(app: &tauri::AppHandle) -> PathBuf {
+    home_dir()
+        .join("Library/LaunchAgents")
+        .join(format!("{}.plist", app.package_info().name))
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn login_item_paths(app: &tauri::AppHandle, data_dir: &Path) -> login_item::LoginItemPaths {
+    login_item::LoginItemPaths {
+        legacy_plist: legacy_login_plist(app),
+        off_marker: data_dir.join("login-item-off"),
+    }
+}
+
+/// Where the macOS grants are visible on disk: the old login plist, and the
+/// folders answer beside the monitor's own state.
+async fn permission_paths(
+    app: &tauri::AppHandle,
+    state: &AppState,
+) -> permissions::PermissionPaths {
     permissions::PermissionPaths {
-        login_item_plist: home
-            .join("Library/LaunchAgents")
-            .join(format!("{}.plist", app.package_info().name)),
-        folders_answer: data_dir.join("protected-folders-answer"),
-        home,
+        login_item_plist: legacy_login_plist(app),
+        folders_answer: app_data_dir(state).await.join("protected-folders-answer"),
+        home: home_dir(),
     }
 }
 
@@ -550,9 +546,30 @@ async fn permission_decline(
 }
 
 /// The [Open System Settings] button: the exact pane that holds the grant.
+/// For start at login on macOS 13 and later it first registers the agent
+/// when it is not registered, such as after an update that carried an off
+/// choice over, so the pane has SIQshift to list.
 #[tauri::command]
-async fn permission_open_settings(permission_id: String) -> ApiResult<()> {
+#[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
+async fn permission_open_settings(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    permission_id: String,
+) -> ApiResult<()> {
     let id = permissions::PermissionId::from_id(&permission_id)?;
+    #[cfg(target_os = "macos")]
+    if id == permissions::PermissionId::LoginItem && !this_launch_is_translocated() {
+        let paths = login_item_paths(&app, &app_data_dir(&state).await);
+        let turned_on = tauri::async_runtime::spawn_blocking(move || {
+            login_item::ServiceManagement::on_this_mac()
+                .map_or(Ok(()), |service| login_item::turn_on(&service, &paths))
+        })
+        .await
+        .unwrap_or_else(|_| Err("the login item call did not finish".to_string()));
+        if let Err(error) = turned_on {
+            eprintln!("siqshift: could not register the login start: {error}");
+        }
+    }
     open_url(id.settings_url())
         .map_err(|_| BridgeError::unknown("System Settings could not be opened."))
 }
@@ -642,7 +659,6 @@ async fn me_stats(
     from_at: Option<String>,
     to_exclusive_at: Option<String>,
     user_id: Option<String>,
-    scope: Option<String>,
 ) -> ApiResult<MeStats> {
     let access_token = state.access_token().await?;
     state
@@ -652,7 +668,6 @@ async fn me_stats(
             from_at.as_deref(),
             to_exclusive_at.as_deref(),
             user_id.as_deref(),
-            scope.as_deref(),
         )
         .await
 }
@@ -692,7 +707,6 @@ async fn workspace_report(
     state: State<'_, AppState>,
     from_at: Option<String>,
     to_exclusive_at: Option<String>,
-    scope: Option<String>,
 ) -> ApiResult<WorkspaceReport> {
     let access_token = state.access_token().await?;
     state
@@ -701,7 +715,6 @@ async fn workspace_report(
             &access_token,
             from_at.as_deref(),
             to_exclusive_at.as_deref(),
-            scope.as_deref(),
         )
         .await
 }
@@ -719,8 +732,8 @@ async fn agent_shifts(
 
 /// One page of one group's shifts, asked for when a drawer opens. The `query`
 /// is the one the group heads were read with: a drawer that asked under a
-/// different range, for someone else or for another project would list shifts
-/// its own head never counted.
+/// different range or for someone else would list shifts its own head never
+/// counted.
 #[tauri::command]
 async fn agent_shift_rows(
     state: State<'_, AppState>,
@@ -747,18 +760,11 @@ async fn agent_shift_rows(
 }
 
 /// Who is running an agent right now, grouped by person, for the dashboard's
-/// Live now card. No bounds: the view reads now. A `scope` narrows it to one
-/// project.
+/// Live now card. No bounds: the view reads now.
 #[tauri::command]
-async fn agent_live_sessions(
-    state: State<'_, AppState>,
-    scope: Option<String>,
-) -> ApiResult<LiveAgentSessions> {
+async fn agent_live_sessions(state: State<'_, AppState>) -> ApiResult<LiveAgentSessions> {
     let access_token = state.access_token().await?;
-    state
-        .client
-        .live_agent_sessions(&access_token, scope.as_deref())
-        .await
+    state.client.live_agent_sessions(&access_token).await
 }
 
 /// How much of each coding agent's plan is left, read from what those CLIs
@@ -1099,8 +1105,9 @@ const RESTART_RETRY_INTERVAL: Duration = Duration::from_secs(60);
 ///
 /// The new build is launched through LaunchServices (`open -n`) rather than as
 /// a plain child of this process, which is how Tauri's own restart does it.
-/// The login start is a LaunchAgent whose plist (written by auto-launch 0.5.0)
-/// sets no `AbandonProcessGroup`, so launchd kills the login job's process
+/// The login start is a launchd job (the bundled agent from macOS 13, a plist
+/// auto-launch 0.5.0 wrote before it) whose plist sets no
+/// `AbandonProcessGroup`, so launchd kills the login job's process
 /// group when this process exits, and a child spawned by Tauri's restart would
 /// die with it. `open` passes this launch's arguments on, so a login launch
 /// stays hidden, and the new process checks for updates at its own launch.
@@ -1257,6 +1264,20 @@ fn app_is_translocated() -> bool {
     this_launch_is_translocated()
 }
 
+/// Start at login: from macOS 13 the agent the bundle carries, registered
+/// through `SMAppService` so System Settings lists it as SIQshift (see
+/// `login_item`). Before macOS 13 the autostart plugin's LaunchAgent plist, and
+/// on Windows its Run key, as always.
+#[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
+fn register_login_start(app: &tauri::AppHandle, data_dir: &Path) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    if let Some(service) = login_item::ServiceManagement::on_this_mac() {
+        return login_item::sync(&service, &login_item_paths(app, data_dir));
+    }
+    use tauri_plugin_autostart::ManagerExt;
+    app.autolaunch().enable().map_err(|error| error.to_string())
+}
+
 /// The login autostart launches with `--hidden`, so a second `--hidden`
 /// launch is the OS pointing at the already-running tray app, not a person
 /// asking for the window. Only a hand launch (no `--hidden`) surfaces it.
@@ -1363,11 +1384,8 @@ pub fn run() {
             // launch from Applications writes it.
             if this_launch_is_translocated() {
                 eprintln!("siqshift: running from a translocated copy, so the login autostart is left as it is");
-            } else {
-                use tauri_plugin_autostart::ManagerExt;
-                if let Err(error) = app.autolaunch().enable() {
-                    eprintln!("siqshift: could not register the login autostart: {error}");
-                }
+            } else if let Err(error) = register_login_start(app.handle(), &data_dir) {
+                eprintln!("siqshift: could not register the login autostart: {error}");
             }
             if !std::env::args().any(|argument| argument == "--hidden") {
                 if let Some(window) = app.get_webview_window("main") {
@@ -1385,7 +1403,6 @@ pub fn run() {
             org_overview,
             org_join,
             org_rename,
-            session_select_project,
             monitor_status,
             browser_status,
             browser_repair,
@@ -1480,26 +1497,14 @@ mod tests {
 
     #[test]
     fn an_account_snapshot_carries_the_projects_and_where_time_lands() {
-        let json = serde_json::to_value(Snapshot::account(account(), Some("p1".to_string()), None))
+        let json = serde_json::to_value(Snapshot::account(account(), Some("p1".to_string())))
             .expect("snapshot serializes");
 
         assert_eq!(json["kind"], "ready");
         assert_eq!(json["user"]["email"], "alex@example.com");
         assert_eq!(json["projects"][0]["name"], "General");
         assert_eq!(json["defaultProjectId"], "p1");
-        assert!(json["selectedProjectId"].is_null());
-    }
-
-    #[test]
-    fn an_account_snapshot_reports_a_project_the_person_pinned() {
-        let json = serde_json::to_value(Snapshot::account(
-            account(),
-            Some("p1".to_string()),
-            Some("p2".to_string()),
-        ))
-        .expect("snapshot serializes");
-
-        assert_eq!(json["selectedProjectId"], "p2");
+        assert!(json.get("selectedProjectId").is_none());
     }
 
     #[test]

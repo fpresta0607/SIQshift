@@ -23,7 +23,6 @@ describe("defaultBridge", () => {
       user: { id: ids.user, email: "timer@example.com", name: "Timer", pictureVersion: "0123456789abcdef" },
       projects: [{ id: ids.project, name: "Field work", color: 42, icon: null, createdAt: "2026-08-01T09:00:00.000Z" }],
       defaultProjectId: ids.project,
-      selectedProjectId: null,
     });
 
     await expect(defaultBridge.bootstrap()).rejects.toMatchObject({ kind: "unknown" });
@@ -59,7 +58,6 @@ describe("defaultBridge", () => {
       user: { id: ids.user, email: "timer@example.com", name: "Timer", pictureVersion: "0123456789abcdef" },
       projects: [{ id: ids.project, name: "Field work", color: "#62e4ba", icon: "compass", createdAt: "2026-08-01T09:00:00.000Z" }],
       defaultProjectId: ids.project,
-      selectedProjectId: ids.other,
     });
 
     await expect(defaultBridge.bootstrap()).resolves.toEqual({
@@ -67,7 +65,6 @@ describe("defaultBridge", () => {
       user: { id: ids.user, email: "timer@example.com", name: "Timer", pictureVersion: "0123456789abcdef" },
       projects: [{ id: ids.project, name: "Field work", color: "#62e4ba", icon: "compass", createdAt: "2026-08-01T09:00:00.000Z" }],
       defaultProjectId: ids.project,
-      selectedProjectId: ids.other,
     });
   });
 
@@ -91,7 +88,6 @@ describe("defaultBridge", () => {
     },
     openSpan: { processName: "WindowsTerminal.exe", since: "2026-08-06T14:58:00.000Z" },
     agentSessions: [],
-    selectedProjectId: null,
   };
 
   it("decodes the monitor status payload and rejects malformed shapes", async () => {
@@ -112,18 +108,6 @@ describe("defaultBridge", () => {
 
     invoke.mockResolvedValueOnce({ ...statusPayload, sessionBacklog: -1 });
     await expect(defaultBridge.monitorStatus()).rejects.toMatchObject({ kind: "unknown" });
-  });
-
-  it("pins a project and clears the pin with an explicit null", async () => {
-    invoke.mockResolvedValueOnce({ ...statusPayload, selectedProjectId: ids.project });
-    await expect(defaultBridge.sessionSelectProject(ids.project)).resolves.toMatchObject({
-      selectedProjectId: ids.project,
-    });
-    expect(invoke).toHaveBeenLastCalledWith("session_select_project", { projectId: ids.project });
-
-    invoke.mockResolvedValueOnce(statusPayload);
-    await defaultBridge.sessionSelectProject(null);
-    expect(invoke).toHaveBeenLastCalledWith("session_select_project", { projectId: null });
   });
 
   it("decodes the hook registration outcomes and rejects unknown statuses", async () => {
@@ -473,36 +457,32 @@ describe("defaultBridge", () => {
     expect(teamHeads?.[1]).toMatchObject({ query: { userId: undefined } });
   });
 
-  it("names the project on every dashboard read and drawer page, and sends none for all projects", async () => {
+  it("names no project on any dashboard read or drawer page", async () => {
     // Arrange
     invoke
       .mockResolvedValueOnce({ activeSeconds: 0, agentSeconds: 0, hourly: [], projects: [], agents: [], members: [] })
       .mockResolvedValueOnce({ groups: [] })
       .mockResolvedValueOnce({ shifts: [], nextCursor: null })
-      .mockResolvedValueOnce({ people: [] })
       .mockResolvedValueOnce({ people: [] });
     const range = ["2026-08-01T00:00:00.000Z", "2026-08-08T00:00:00.000Z"] as const;
 
     // Act
-    await defaultBridge.workspaceReport(...range, "p-1");
+    await defaultBridge.workspaceReport(...range);
     const workspace = invoke.mock.lastCall;
-    await defaultBridge.agentShifts(...range, undefined, "p-1");
+    await defaultBridge.agentShifts(...range);
     const heads = invoke.mock.lastCall;
-    await defaultBridge.agentShiftRows("siqshift", null, ...range, undefined, "p-1");
+    await defaultBridge.agentShiftRows("siqshift", null, ...range);
     const drawer = invoke.mock.lastCall;
-    await defaultBridge.liveAgentSessions("p-1");
-    const live = invoke.mock.lastCall;
     await defaultBridge.liveAgentSessions();
-    const everything = invoke.mock.lastCall;
+    const live = invoke.mock.lastCall;
 
     // Assert
-    expect(workspace).toEqual(["workspace_report", { fromAt: range[0], toExclusiveAt: range[1], scope: "p-1" }]);
+    expect(workspace).toEqual(["workspace_report", { fromAt: range[0], toExclusiveAt: range[1] }]);
     expect(heads?.[0]).toBe("agent_shifts");
-    expect(heads?.[1]).toMatchObject({ query: { fromAt: range[0], toExclusiveAt: range[1], scope: "p-1" } });
+    expect(heads?.[1]).toEqual({ query: { fromAt: range[0], toExclusiveAt: range[1], userId: undefined } });
     expect(drawer?.[0]).toBe("agent_shift_rows");
-    expect(drawer?.[1]).toMatchObject({ groupKey: "siqshift", query: { scope: "p-1" } });
-    expect(live).toEqual(["agent_live_sessions", { scope: "p-1" }]);
-    expect(everything?.[1]).toMatchObject({ scope: undefined });
+    expect(drawer?.[1]).not.toHaveProperty("query.scope");
+    expect(live).toEqual(["agent_live_sessions", undefined]);
   });
 
   it("reads when a project was created from the account, and refuses a project that names none", async () => {
@@ -512,7 +492,6 @@ describe("defaultBridge", () => {
       user: { id: ids.user, email: "timer@example.com", name: "Timer", pictureVersion: null },
       projects: [project],
       defaultProjectId: ids.project,
-      selectedProjectId: null,
     });
     invoke.mockResolvedValueOnce(account({ id: ids.project, name: "Field work", color: null, icon: null, createdAt: "2026-08-01T09:00:00.000Z" }));
     invoke.mockResolvedValueOnce(account({ id: ids.project, name: "Field work", color: null, icon: null }));
@@ -605,7 +584,7 @@ describe("defaultBridge", () => {
     });
     // The command name and argument keys are the same seam the other polls
     // pin: a typo on either side compiles fine and leaves the live view dark.
-    expect(invoke).toHaveBeenLastCalledWith("agent_live_sessions", { scope: undefined });
+    expect(invoke).toHaveBeenLastCalledWith("agent_live_sessions", undefined);
 
     // An API older than this build sends no people at all: nobody running, an
     // honest empty state, not an error.

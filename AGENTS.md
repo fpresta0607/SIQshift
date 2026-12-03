@@ -35,7 +35,8 @@ follows it; the board stays the team's because it is the picker, and a workspace
 board and answers for its one member.
 It shows three totals - tokens, active time and agent time - and each time total carries one plain note saying what it counts.
 Recorded session time is not on it in any form: no total, no note under a person's totals, no Projects card and no Quiet time row in the apps card.
-The page reads All projects: the project filter in its head is drawn only when the workspace has two or more projects, and the board names no project beside a person.
+The page reads every project and has no project filter, and the board names no project beside a person.
+Time is always worked out, with the default project (`General`) holding what nothing claims, so neither app's main screen nor All stats asks for or filters by a project (issue 220): do not bring back a picker, a pin or a project filter.
 The board's tokens cell states in and out on two lines with no total line, while ranking by tokens and the cell's bar still follow the total.
 Do not bring back a tab, a count tile that restates how many
 rows a card holds, or a second chart: issue 161 removed each as a repeat. The agents' cards read
@@ -73,15 +74,14 @@ label-less group last, and within a drawer the project-tied shifts read above th
 the drawer cursor therefore carries `projectTied` beside its `startedAt`/`id` pair, and a cursor
 sent without it reads as untied.
 
-**The web page is the desktop app's screen, not a second design.** It opens on the same filing
-header, clock card and Today card, and files the dashboard and the session history behind the
+**The web page is the desktop app's screen, not a second design.** It opens on the same clock card
+and Today card, and files the dashboard and the session history behind the
 same **All stats** button; projects, the invite code and signing out
 live in a settings panel with the desktop's groups. Three things the desktop draws have no
 synced data behind them and so are absent rather than faked on the web: the plan quota dial
 (`quota.rs` shells out to the local CLI and uploads nothing), this machine's live recording
 state and open stretch, and the OS icon for a plain app. What the web *can* say from
-`GET /me/stats` it says in the desktop's own components. The web's filing header picks the
-project the page is *read* for, because a browser records nothing to file.
+`GET /me/stats` it says in the desktop's own components.
 
 A codebase reaches every member as a **label** - the last segment of a repo root or working
 directory (`repoLabel`), when that segment names a codebase - while the path itself stays under the
@@ -307,7 +307,15 @@ timer once said RECORDING above a card reading "Turn on recording in settings".
   exists, and launch repoints a dead one (a first launch from the disk image registers a
   translocated path that vanishes, issue 192). A translocated launch (an `AppTranslocation`
   path component, `is_translocated` in `lib.rs`) never writes the login item and shows the
-  move-to-Applications notice (issue 194). The browser host
+  move-to-Applications notice (issue 194).
+  From macOS 13 start at login is the agent the bundle carries at
+  `Contents/Library/LaunchAgents/com.siqshift.desktop.login.plist`, registered through
+  `SMAppService` (`login_item.rs`), because a plain plist in `~/Library/LaunchAgents` is listed
+  in System Settings under the signer's name (issue 222). Launch removes the old plist, and
+  when it was switched off writes `login-item-off` in the data folder, since an agent cannot be
+  registered switched off; the Open Login Items button forgets that and registers. The agent
+  runs the bundle's executable by name with `--hidden`, so renaming the binary breaks login
+  starts. Older macOS and Windows keep tauri-plugin-autostart. The browser host
   and the app share the same rule for `spool::browser_dir()`, so the two cannot
   drift apart the same way.
 - `SessionTracker` checkpoints a session once it has been open `SESSION_CHECKPOINT_SECONDS`:

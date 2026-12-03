@@ -360,8 +360,8 @@ export const AGENT_TIME_LIMIT_NOTE = "A shift that goes 30 minutes without activ
 
 /// A project breakdown, heaviest first, one row per project. Time nothing
 /// named a project for is filed under the default project, and the owner's
-/// rule is that it counts as that project's time ("Work it out for me" is
-/// General), so it sits in that project's row rather than a row of its own.
+/// rule is that it counts as that project's time (General holds what nothing
+/// claims), so it sits in that project's row rather than a row of its own.
 export const buildProjectRows = (
   projects: readonly { project: { id: string; name: string }; durationSeconds: number }[],
 ): ProjectRow[] =>

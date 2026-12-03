@@ -55,7 +55,6 @@ const account = {
   user,
   projects: [project, otherProject],
   defaultProjectId: project.id,
-  selectedProjectId: null,
 };
 
 const settings = {
@@ -84,7 +83,6 @@ const status = {
   currentSession: null,
   openSpan: null,
   agentSessions: [],
-  selectedProjectId: null,
 };
 
 const recording = {
@@ -269,7 +267,6 @@ const bridgeFor = (overrides: Partial<TimerBridge> = {}): TimerBridge => ({
   openPasswordReset: vi.fn().mockResolvedValue(undefined),
   appIsTranslocated: vi.fn().mockResolvedValue(false),
   updateIsFailing: vi.fn().mockResolvedValue(false),
-  sessionSelectProject: vi.fn().mockResolvedValue(status),
   hookRegister: vi.fn().mockResolvedValue({ status: "registered", configPath: "C:/Users/dev/.claude/settings.json" }),
   monitorSetEnabled: vi.fn().mockResolvedValue(settings),
   settingsGet: vi.fn().mockResolvedValue(settings),
@@ -563,8 +560,7 @@ describe("recording", () => {
     await waitFor(() => expect(screen.queryByText(/^Recording (on|paused|off)$/)).not.toBeInTheDocument());
   });
 
-  it("names the workspace and project above the clock, with the picker behind Change", async () => {
-    const person = userEvent.setup();
+  it("names the workspace and project above the clock", async () => {
     render(<App bridge={bridgeFor({ monitorStatus: vi.fn().mockResolvedValue(recording) })} />);
 
     // The header says where time is landing, in words rather than an icon.
@@ -572,14 +568,6 @@ describe("recording", () => {
     await waitFor(() => expect(where).toHaveTextContent("Lumen Studio"));
     expect(where).toHaveTextContent(project.name);
 
-    // Collapsed by default: no dropdown competing with the clock.
-    expect(screen.queryByLabelText("File my time under")).not.toBeInTheDocument();
-
-    await person.click(screen.getByTestId("filing-change"));
-    expect(screen.getByLabelText("File my time under")).toBeVisible();
-
-    await person.click(screen.getByTestId("filing-change"));
-    expect(screen.queryByLabelText("File my time under")).not.toBeInTheDocument();
   });
 
   it("names the default project above the clock for a stretch nothing else named a project for", async () => {
@@ -589,8 +577,8 @@ describe("recording", () => {
     // Act
     render(<App bridge={bridgeFor({ monitorStatus: vi.fn().mockResolvedValue(defaultAttributed) })} />);
 
-    // Assert: "Work it out for me" files under the default project, so the
-    // header says that project rather than "Unattributed", and its dot wears
+    // Assert: time nothing else claimed files under the default project, so
+    // the header says that project rather than "Unattributed", and its dot wears
     // the color that project's row wears below.
     const where = await screen.findByTestId("filing-where");
     await waitFor(() => expect(where).toHaveTextContent(project.name));
@@ -598,66 +586,10 @@ describe("recording", () => {
     expect(where.querySelector<HTMLElement>(".monitor-dot")).toHaveStyle({ background: project.color });
   });
 
-  it("offers the default project once, as the work it out for me choice", async () => {
-    // Arrange
-    const person = userEvent.setup();
-    render(<App bridge={bridgeFor({ monitorStatus: vi.fn().mockResolvedValue(recording) })} />);
-
-    // Act
-    await person.click(await screen.findByTestId("filing-change"));
-
-    // Assert
-    const choices = within(screen.getByRole("radiogroup", { name: "File my time under" })).getAllByRole("radio");
-    expect(choices).toHaveLength(2);
-    expect(choices[0]).toHaveAccessibleName(`Work it out for me (${project.name})`);
-    expect(choices[1]).toHaveAccessibleName(otherProject.name);
-  });
-
-  it("pins time to a project and hands the choice back to the host", async () => {
-    const sessionSelectProject = vi.fn().mockResolvedValue({ ...recording, selectedProjectId: otherProject.id });
-    const person = userEvent.setup();
-    render(<App bridge={bridgeFor({ monitorStatus: vi.fn().mockResolvedValue(recording), sessionSelectProject })} />);
-
-    await person.click(await screen.findByTestId("filing-change"));
-    const picker = screen.getByRole("radiogroup", { name: "File my time under" });
-    // The default choice is "work it out for me", naming where that lands,
-    // and exactly one row carries the tick.
-    expect(within(picker).getByRole("radio", { name: /Work it out for me \(Field work\)/ })).toHaveAttribute("aria-checked", "true");
-    expect(within(picker).getAllByRole("radio", { checked: true })).toHaveLength(1);
-
-    await person.click(within(picker).getByRole("radio", { name: otherProject.name }));
-    await waitFor(() => expect(sessionSelectProject).toHaveBeenCalledWith(otherProject.id));
-
-    // Choosing collapses the picker and the header names the pinned project.
-    await waitFor(() => expect(screen.queryByRole("radiogroup", { name: "File my time under" })).not.toBeInTheDocument());
-    expect(screen.getByTestId("filing-where")).toHaveTextContent(otherProject.name);
-  });
-
-  it("lists the account's projects with no team row - one login is one team", async () => {
-    const person = userEvent.setup();
-    render(<App bridge={bridgeFor({ monitorStatus: vi.fn().mockResolvedValue(recording) })} />);
-
-    await person.click(await screen.findByTestId("filing-change"));
-    const picker = await screen.findByRole("radiogroup", { name: "File my time under" });
-    expect(screen.queryByLabelText("Team")).not.toBeInTheDocument();
-    expect(within(picker).getByRole("radio", { name: `Work it out for me (${project.name})` })).toBeInTheDocument();
-    expect(within(picker).getByRole("radio", { name: otherProject.name })).toBeInTheDocument();
-  });
-
-  it("creates a project and pins recording to it", async () => {
-    const bridge = bridgeFor({ monitorStatus: vi.fn().mockResolvedValue(recording) });
-    const person = userEvent.setup();
-    render(<App bridge={bridge} />);
-
-    await person.click(await screen.findByTestId("filing-change"));
-    await person.click(await screen.findByRole("button", { name: "New project…" }));
-    await person.type(screen.getByLabelText("New project name"), "Fresh");
-    await person.click(screen.getByRole("button", { name: "Create project" }));
-
-    await waitFor(() => expect(bridge.projectCreate).toHaveBeenCalledWith({ name: "Fresh" }));
-    await waitFor(() => expect(bridge.sessionSelectProject).toHaveBeenCalledWith(newProject.id));
-  });
-
+  
+  
+  
+  
   const repositories = [
     { repoKey: "github.com/acme/clock-in", name: "clock-in", remote: "github.com/acme/clock-in", repoRoot: "C:/dev/clock-in" },
     { repoKey: "path:D:/work/shop-admin", name: "shop-admin", remote: null, repoRoot: "D:/work/shop-admin" },
@@ -667,8 +599,9 @@ describe("recording", () => {
   const openNewProjectBox = async (bridge: TimerBridge) => {
     const person = userEvent.setup();
     render(<App bridge={bridge} />);
-    await person.click(await screen.findByTestId("filing-change"));
-    await person.click(await screen.findByRole("button", { name: "New project…" }));
+    const dialog = await openSettings(person);
+    await person.click(within(dialog).getByText("Projects"));
+    await person.click(await within(dialog).findByRole("button", { name: "New project…" }));
     return person;
   };
 
@@ -687,7 +620,7 @@ describe("recording", () => {
     expect(list.getAllByRole("button").map((button) => button.querySelector(".repo-pick-name")?.textContent)).toEqual(["shop-admin", "web-shop"]);
   });
 
-  it("creates a project from a picked repository in one step and leaves recording unpinned", async () => {
+  it("creates a project from a picked repository in one step", async () => {
     // Arrange
     const bridge = bridgeFor({ monitorStatus: vi.fn().mockResolvedValue(recording), projectRepositories: vi.fn().mockResolvedValue(repositories) });
     const person = await openNewProjectBox(bridge);
@@ -703,11 +636,9 @@ describe("recording", () => {
     // Assert
     await waitFor(() => expect(bridge.projectCreate).toHaveBeenCalledWith({ name: "web-shop site", repoKey: "github.com/acme/web-shop" }));
     await waitFor(() => expect(screen.queryByLabelText("New project name")).not.toBeInTheDocument());
-    // The folder link files the repository's agent time; a pin would file every hour.
-    expect(bridge.sessionSelectProject).not.toHaveBeenCalled();
   });
 
-  it("drops a pick on request and makes a plain, pinned project", async () => {
+  it("drops a pick on request and makes a plain project", async () => {
     const bridge = bridgeFor({ monitorStatus: vi.fn().mockResolvedValue(recording), projectRepositories: vi.fn().mockResolvedValue(repositories) });
     const person = await openNewProjectBox(bridge);
 
@@ -716,7 +647,6 @@ describe("recording", () => {
     await person.click(screen.getByRole("button", { name: "Create project" }));
 
     await waitFor(() => expect(bridge.projectCreate).toHaveBeenCalledWith({ name: "clock-in" }));
-    await waitFor(() => expect(bridge.sessionSelectProject).toHaveBeenCalledWith(newProject.id));
   });
 
   it.each([
@@ -985,7 +915,7 @@ describe("today", () => {
     await person.click(await within(panel).findByRole("button", { name: "This week" }));
 
     await waitFor(() => expect(bridge.meStats).toHaveBeenCalledTimes(2));
-    expect(bridge.meStats).toHaveBeenLastCalledWith(expect.any(String), expect.any(String), user.id, undefined);
+    expect(bridge.meStats).toHaveBeenLastCalledWith(expect.any(String), expect.any(String), user.id);
     expect(await within(panel).findByText(/^This week · /)).toBeInTheDocument();
   });
 
@@ -1581,16 +1511,102 @@ describe("the all-stats overlay scope", () => {
     render(<App bridge={bridge} />);
 
     const panel = await openAllStats(person);
-    // The main screen's filing bar already answers "which project"; the
-    // overlay reads everything and never touches the shared preference row.
+    // The overlay reads everything and never touches the shared preference row.
     expect(within(panel).queryByLabelText("Project scope")).not.toBeInTheDocument();
     await waitFor(() => expect(bridge.workspaceReport).toHaveBeenLastCalledWith(
       expect.any(String),
       expect.any(String),
-      undefined,
     ));
     expect(bridge.preferencesGet).not.toHaveBeenCalled();
     expect(bridge.preferencesSet).not.toHaveBeenCalled();
+  });
+});
+
+describe("time is always worked out (issue 220)", () => {
+  const general = { id: "00000000-0000-4000-8000-000000000013", name: "General", color: null, createdAt: "2026-07-01T12:00:00.000Z" };
+  const threeProjects = { ...account, projects: [general, project, otherProject], defaultProjectId: general.id };
+  const inClientWork = { ...recording, currentSession: { ...recording.currentSession, projectId: otherProject.id } };
+
+  it("shows no Change button and no picker on the main screen, and names the open session's project", async () => {
+    // Arrange
+    const bridge = bridgeFor({
+      bootstrap: vi.fn().mockResolvedValue(threeProjects),
+      monitorStatus: vi.fn().mockResolvedValue(inClientWork),
+    });
+
+    // Act
+    render(<App bridge={bridge} />);
+
+    // Assert
+    const where = await screen.findByTestId("filing-where");
+    await waitFor(() => expect(where).toHaveTextContent(otherProject.name));
+    expect(where).not.toHaveTextContent("General");
+    expect(screen.queryByRole("button", { name: "Change" })).not.toBeInTheDocument();
+    expect(screen.queryByTestId("filing-change")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("File my time under")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("project-picker")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Work it out for me/)).not.toBeInTheDocument();
+  });
+
+  it("says Picked automatically in the header while no session is open", async () => {
+    // Arrange
+    const bridge = bridgeFor({
+      bootstrap: vi.fn().mockResolvedValue(threeProjects),
+      monitorStatus: vi.fn().mockResolvedValue(status),
+    });
+
+    // Act
+    render(<App bridge={bridge} />);
+
+    // Assert
+    expect(await screen.findByTestId("filing-where")).toHaveTextContent("Picked automatically");
+  });
+
+  it("draws no project filter on All stats and sends no scope on any read", async () => {
+    // Arrange
+    const bridge = bridgeFor({ bootstrap: vi.fn().mockResolvedValue(threeProjects) });
+    const person = userEvent.setup();
+    render(<App bridge={bridge} />);
+
+    // Act
+    const panel = await openAgentsPage(person);
+    await pickPerson(person, panel, "Sam");
+    await waitFor(() => expect(within(panel).queryAllByText("Loading…")).toHaveLength(0));
+    await person.click(within(panel).getAllByTestId("shift-group")[0]!.querySelector("summary")!);
+    await waitFor(() => expect(bridge.agentShiftRows).toHaveBeenCalled());
+
+    // Assert
+    expect(within(panel).getByRole("group", { name: "Date range" })).toBeInTheDocument();
+    expect(within(panel).queryByRole("button", { name: /^Project: / })).not.toBeInTheDocument();
+    expect(vi.mocked(bridge.workspaceReport).mock.calls.every((call) => call.length === 2)).toBe(true);
+    expect(vi.mocked(bridge.meStats).mock.calls.every((call) => call.length <= 3)).toBe(true);
+    expect(vi.mocked(bridge.agentShifts).mock.calls.every((call) => call.length === 3)).toBe(true);
+    expect(vi.mocked(bridge.liveAgentSessions).mock.calls.every((call) => call.length === 0)).toBe(true);
+    expect(vi.mocked(bridge.agentShiftRows).mock.calls.every((call) => call.length === 5)).toBe(true);
+  });
+
+  it("reaches New project from the settings Projects group and creates a project without pinning it", async () => {
+    // Arrange
+    const bridge = bridgeFor({
+      bootstrap: vi.fn().mockResolvedValue(threeProjects),
+      monitorStatus: vi.fn().mockResolvedValue(inClientWork),
+    });
+    const person = userEvent.setup();
+    render(<App bridge={bridge} />);
+    const dialog = await openSettings(person);
+    await person.click(within(dialog).getByText("Projects"));
+
+    // Act
+    await person.click(await within(dialog).findByRole("button", { name: "New project…" }));
+    await person.type(within(dialog).getByLabelText("New project name"), "Fresh");
+    await person.click(within(dialog).getByRole("button", { name: "Create project" }));
+
+    // Assert
+    await waitFor(() => expect(bridge.projectCreate).toHaveBeenCalledWith({ name: "Fresh" }));
+    await waitFor(() => expect(within(dialog).queryByLabelText("New project name")).not.toBeInTheDocument());
+    expect(within(dialog).getByRole("button", { name: "New project…" })).toBeInTheDocument();
+    expect(screen.getByTestId("filing-where")).toHaveTextContent(otherProject.name);
+    expect(screen.getByTestId("filing-where")).not.toHaveTextContent("Fresh");
   });
 });
 
@@ -1705,44 +1721,8 @@ describe("the team board", () => {
     }
   });
 
-  it("wears each project's own icon and color in the project filter", async () => {
-    // Arrange
-    const person = userEvent.setup();
-    render(<App bridge={bridgeFor()} />);
-    const panel = await openAgentsPage(person);
-
-    // Act
-    await person.click(within(panel).getByRole("button", { name: /^Project: / }));
-    const choices = within(within(panel).getByRole("radiogroup", { name: "Project" })).getAllByRole("radio");
-
-    // Assert: the pair the server sent, not one made up from the id.
-    expect(choices.slice(1).map((choice) => [choice.querySelector(".project-icon")?.getAttribute("data-icon"), choice.querySelector(".project-icon rect")?.getAttribute("fill")]))
-      .toEqual([["flask", "#f5c26b"], ["rocket", "#ff9d8a"]]);
-  });
-
-  it("wears the account's own pair in the project filter for a project the team report has not listed", async () => {
-    // Arrange: the report lists no project, so only the account's own list,
-    // which the server resolved, can draw them.
-    const person = userEvent.setup();
-    render(<App bridge={bridgeFor({
-      bootstrap: vi.fn().mockResolvedValue({
-        ...account,
-        projects: [{ ...project, icon: "grid", color: "#a3b3c2" }, { ...otherProject, icon: "rocket", color: "#ff9d8a" }],
-      }),
-      workspaceReport: vi.fn().mockResolvedValue({ ...workspaceReport, projects: [] }),
-    })} />);
-    const panel = await openAllStats(person);
-    await within(panel).findByLabelText("Totals");
-
-    // Act
-    await person.click(within(panel).getByRole("button", { name: /^Project: / }));
-    const choices = within(within(panel).getByRole("radiogroup", { name: "Project" })).getAllByRole("radio");
-
-    // Assert
-    expect(choices.slice(1).map((choice) => [choice.querySelector(".project-icon")?.getAttribute("data-icon"), choice.querySelector(".project-icon rect")?.getAttribute("fill")]))
-      .toEqual([["grid", "#a3b3c2"], ["rocket", "#ff9d8a"]]);
-  });
-
+  
+  
   it("draws only agent time once the team chart's legend turns active time off", async () => {
     // Arrange
     const person = userEvent.setup();
@@ -1837,14 +1817,13 @@ describe("the team board", () => {
     await waitFor(() => expect(bridge.workspaceReport).toHaveBeenLastCalledWith(
       new Date(2026, 7, 3).toISOString(),
       new Date(2026, 7, 10).toISOString(),
-      undefined,
     ));
 
     // Act
     await person.click(within(panel).getByRole("button", { name: "All time" }));
 
     // Assert: all time sends no bounds.
-    await waitFor(() => expect(bridge.workspaceReport).toHaveBeenLastCalledWith(undefined, undefined, undefined));
+    await waitFor(() => expect(bridge.workspaceReport).toHaveBeenLastCalledWith(undefined, undefined));
   });
 
   it("takes today's team view down when the week's read fails, rather than calling it this week", async () => {
@@ -1894,15 +1873,15 @@ describe("the team board", () => {
     // Assert: it opens on the team - nobody is picked, and no person's hours are read.
     const panel = await openAgentsPage(person);
     expect(teamTotal(panel, "Tokens")).toHaveTextContent("1.5M");
-    expect(bridge.agentShifts).toHaveBeenLastCalledWith(expect.any(String), expect.any(String), undefined, undefined);
+    expect(bridge.agentShifts).toHaveBeenLastCalledWith(expect.any(String), expect.any(String), undefined);
     expect(bridge.meStats).toHaveBeenCalledTimes(1);
 
     // Act: picking Sam
     await pickPerson(person, panel, "Sam");
 
     // Assert: his id travels with both reads and the page answers for him alone.
-    await waitFor(() => expect(bridge.meStats).toHaveBeenLastCalledWith(expect.any(String), expect.any(String), sam.id, undefined));
-    await waitFor(() => expect(bridge.agentShifts).toHaveBeenLastCalledWith(expect.any(String), expect.any(String), sam.id, undefined));
+    await waitFor(() => expect(bridge.meStats).toHaveBeenLastCalledWith(expect.any(String), expect.any(String), sam.id));
+    await waitFor(() => expect(bridge.agentShifts).toHaveBeenLastCalledWith(expect.any(String), expect.any(String), sam.id));
     await within(panel).findByLabelText("Totals for Sam");
     await waitFor(() => expect(teamTotal(panel, "Tokens")).toHaveTextContent("2.5k"));
     expect(teamTotal(panel, "Active time")).toHaveTextContent("50m");
@@ -1975,7 +1954,7 @@ describe("the team board", () => {
     await within(panel).findByLabelText("Totals for Sam");
 
     // Assert: Sam's read is still out, and the board has not moved.
-    expect(bridge.agentShifts).toHaveBeenLastCalledWith(expect.any(String), expect.any(String), sam.id, undefined);
+    expect(bridge.agentShifts).toHaveBeenLastCalledWith(expect.any(String), expect.any(String), sam.id);
     expect(within(panel).getByRole("columnheader", { name: "Tokens" })).toBeInTheDocument();
     expect(within(panel).getByRole("combobox", { name: /Rank by/ })).toHaveDisplayValue("By tokens");
     expect(rows()).toEqual(tokensOrder);
@@ -2048,7 +2027,7 @@ describe("the team board", () => {
     // Assert
     await within(panel).findByLabelText("Totals");
     await waitFor(() => expect(teamTotal(panel, "Tokens")).toHaveTextContent("1.5M"));
-    expect(bridge.agentShifts).toHaveBeenLastCalledWith(expect.any(String), expect.any(String), undefined, undefined);
+    expect(bridge.agentShifts).toHaveBeenLastCalledWith(expect.any(String), expect.any(String), undefined);
     expect(within(panel).queryByRole("button", { name: "Everyone" })).not.toBeInTheDocument();
   });
 
@@ -2331,7 +2310,7 @@ describe("the team board", () => {
     expect(within(dialog).getByTestId("invite-code")).toHaveTextContent("PQRTU-VWXY3");
   });
 
-  it("re-reads the account after joining so the picker lists the new workspace's projects", async () => {
+  it("re-reads the account after joining so settings list the new workspace's projects", async () => {
     const joinedProject = { id: "00000000-0000-4000-8000-000000000020", name: "Joined project", color: null };
     const joinedAccount = {
       ...account,
@@ -2351,11 +2330,11 @@ describe("the team board", () => {
     await person.click(screen.getByRole("button", { name: "Join this team" }));
 
     await waitFor(() => expect(bridge.bootstrap).toHaveBeenCalledTimes(2));
-    await person.click(within(dialog).getByRole("button", { name: "Close settings" }));
-    await person.click(screen.getByRole("button", { name: "Change" }));
+    await person.click(within(dialog).getByText("Projects"));
 
-    expect(await screen.findByRole("radio", { name: "Work it out for me (Joined project)" })).toBeInTheDocument();
-    expect(screen.queryByRole("radio", { name: /Field work/ })).not.toBeInTheDocument();
+    const list = within(await within(dialog).findByTestId("project-manage-list"));
+    expect(await list.findByText("Joined project")).toBeInTheDocument();
+    expect(list.queryByText("Field work")).not.toBeInTheDocument();
   });
 
   it("renames the workspace with the trimmed name and shows it in the Team group and the header at once", async () => {
@@ -2471,89 +2450,6 @@ describe("the dashboard filter", () => {
   };
   const lastWeek = { fromAt: new Date(2026, 6, 31).toISOString(), toExclusiveAt: new Date(2026, 7, 7).toISOString() };
   const pickCustom = (panel: HTMLElement) => within(panel).getByRole("button", { name: "Custom" });
-  const pickProject = async (person: ReturnType<typeof userEvent.setup>, panel: HTMLElement, name: string): Promise<void> => {
-    await person.click(within(panel).getByRole("button", { name: /^Project: / }));
-    await person.click(within(within(panel).getByRole("radiogroup", { name: "Project" })).getByRole("radio", { name }));
-  };
-
-  it.each([
-    ["one project", [project], false],
-    ["two projects", [project, otherProject], true],
-  ])("draws the project filter only when the workspace has two or more projects: %s", async (_name, projects, isShown) => {
-    // Arrange
-    const person = userEvent.setup();
-    render(<App bridge={bridgeFor({ bootstrap: vi.fn().mockResolvedValue({ ...account, projects }) })} />);
-
-    // Act
-    const panel = await openAllStats(person);
-    await within(panel).findByLabelText("Totals");
-
-    // Assert: the range is always there, the project picker only with a choice to make.
-    expect(within(panel).getByRole("group", { name: "Date range" })).toBeInTheDocument();
-    expect(within(panel).queryByRole("button", { name: /^Project: / }) !== null).toBe(isShown);
-  });
-
-  it("reads everything when the workspace has one project", async () => {
-    // Arrange
-    const bridge = bridgeFor({ bootstrap: vi.fn().mockResolvedValue({ ...account, projects: [project] }) });
-    const person = userEvent.setup();
-    render(<App bridge={bridge} />);
-
-    // Act
-    const panel = await openAgentsPage(person);
-
-    // Assert
-    expect(bridge.workspaceReport).toHaveBeenLastCalledWith(expect.any(String), expect.any(String), undefined);
-    expect(within(panel).queryByRole("button", { name: /^Project: / })).not.toBeInTheDocument();
-  });
-
-  it("keeps the project the filter picked while one project leaves it with no choice", async () => {
-    // Arrange: two projects, Client work picked, then it is deleted and a project added in its place.
-    let listed = [project, otherProject];
-    const bridge = bridgeFor({
-      bootstrap: vi.fn().mockImplementation(() => Promise.resolve({ ...account, projects: listed })),
-      projectDelete: vi.fn().mockImplementation(() => {
-        listed = [project];
-        return Promise.resolve();
-      }),
-      projectCreate: vi.fn().mockImplementation(() => {
-        listed = [project, otherProject];
-        return Promise.resolve(newProject);
-      }),
-    });
-    const person = userEvent.setup();
-    render(<App bridge={bridge} />);
-    const panel = await openAgentsPage(person);
-    await pickProject(person, panel, "Client work");
-    await waitFor(() => expect(bridge.workspaceReport).toHaveBeenLastCalledWith(expect.any(String), expect.any(String), otherProject.id));
-    await person.click(within(panel).getByRole("button", { name: "Close all stats" }));
-
-    // Act: the other project goes, so the filter has nothing to offer and the page reads everything.
-    const settings = await openSettings(person);
-    await person.click(within(settings).getByText("Projects"));
-    const otherRow = within(within(settings).getByTestId("project-manage-list")).getByText("Client work").closest("li");
-    await person.click(within(otherRow as HTMLElement).getByRole("button", { name: "Delete" }));
-    await waitFor(() => expect(bridge.projectDelete).toHaveBeenCalled());
-    await person.click(within(settings).getByRole("button", { name: "Close settings" }));
-    const oneProjectPanel = await openAgentsPage(person);
-
-    // Assert
-    expect(within(oneProjectPanel).queryByRole("button", { name: /^Project: / })).not.toBeInTheDocument();
-    await waitFor(() => expect(bridge.workspaceReport).toHaveBeenLastCalledWith(expect.any(String), expect.any(String), undefined));
-
-    // Act: a second project arrives and the filter returns with its own pick.
-    await person.click(within(oneProjectPanel).getByRole("button", { name: "Close all stats" }));
-    await person.click(await screen.findByTestId("filing-change"));
-    await person.click(await screen.findByRole("button", { name: "New project…" }));
-    await person.type(screen.getByLabelText("New project name"), "Fresh");
-    await person.click(screen.getByRole("button", { name: "Create project" }));
-    await waitFor(() => expect(bridge.projectCreate).toHaveBeenCalled());
-    const twoProjectPanel = await openAgentsPage(person);
-
-    // Assert
-    expect(within(twoProjectPanel).getByRole("button", { name: "Project: Client work" })).toBeInTheDocument();
-    await waitFor(() => expect(bridge.workspaceReport).toHaveBeenLastCalledWith(expect.any(String), expect.any(String), otherProject.id));
-  });
 
   it("reads the custom days on every overlay read and says Custom in the subtitle", async () => {
     // Arrange
@@ -2570,13 +2466,13 @@ describe("the dashboard filter", () => {
 
     // Assert: the team read, the person read, the agents read and the drawers all share the days.
     const { fromAt, toExclusiveAt } = lastWeek;
-    await waitFor(() => expect(bridge.workspaceReport).toHaveBeenLastCalledWith(fromAt, toExclusiveAt, undefined));
-    await waitFor(() => expect(bridge.meStats).toHaveBeenLastCalledWith(fromAt, toExclusiveAt, sam.id, undefined));
-    await waitFor(() => expect(bridge.agentShifts).toHaveBeenLastCalledWith(fromAt, toExclusiveAt, sam.id, undefined));
+    await waitFor(() => expect(bridge.workspaceReport).toHaveBeenLastCalledWith(fromAt, toExclusiveAt));
+    await waitFor(() => expect(bridge.meStats).toHaveBeenLastCalledWith(fromAt, toExclusiveAt, sam.id));
+    await waitFor(() => expect(bridge.agentShifts).toHaveBeenLastCalledWith(fromAt, toExclusiveAt, sam.id));
     await waitFor(() => expect(within(panel).queryAllByText("Loading…")).toHaveLength(0));
     await person.click(within(panel).getAllByTestId("shift-group")[0]!.querySelector("summary")!);
     await waitFor(() => expect(bridge.agentShiftRows).toHaveBeenCalled());
-    expect(vi.mocked(bridge.agentShiftRows).mock.calls.at(-1)).toEqual(["siqshift", null, fromAt, toExclusiveAt, sam.id, undefined]);
+    expect(vi.mocked(bridge.agentShiftRows).mock.calls.at(-1)).toEqual(["siqshift", null, fromAt, toExclusiveAt, sam.id]);
     expect(await within(panel).findByText(/^Custom · /)).toBeInTheDocument();
   });
 
@@ -2597,7 +2493,6 @@ describe("the dashboard filter", () => {
     await waitFor(() => expect(bridge.workspaceReport).toHaveBeenLastCalledWith(
       new Date(2026, 7, 1).toISOString(),
       new Date(2026, 7, 6).toISOString(),
-      undefined,
     ));
   });
 
@@ -2616,131 +2511,19 @@ describe("the dashboard filter", () => {
     await person.click(pickCustom(panel));
 
     // Assert: your own custom days are read, not borrowed from today.
-    await waitFor(() => expect(bridge.meStats).toHaveBeenLastCalledWith(lastWeek.fromAt, lastWeek.toExclusiveAt, user.id, undefined));
+    await waitFor(() => expect(bridge.meStats).toHaveBeenLastCalledWith(lastWeek.fromAt, lastWeek.toExclusiveAt, user.id));
   });
 
-  it("reads the project picked on every overlay read, and everything again when All projects is picked", async () => {
-    // Arrange
-    const bridge = bridgeFor();
-    const person = userEvent.setup();
-    render(<App bridge={bridge} />);
-    const panel = await openAgentsPage(person);
-    await pickPerson(person, panel, "Sam");
-    await waitFor(() => expect(within(panel).queryAllByText("Loading…")).toHaveLength(0));
-
-    // Act
-    await pickProject(person, panel, otherProject.name);
-
-    // Assert
-    await waitFor(() => expect(bridge.workspaceReport).toHaveBeenLastCalledWith(expect.any(String), expect.any(String), otherProject.id));
-    await waitFor(() => expect(bridge.meStats).toHaveBeenLastCalledWith(expect.any(String), expect.any(String), sam.id, otherProject.id));
-    await waitFor(() => expect(bridge.agentShifts).toHaveBeenLastCalledWith(expect.any(String), expect.any(String), sam.id, otherProject.id));
-    await waitFor(() => expect(bridge.liveAgentSessions).toHaveBeenLastCalledWith(otherProject.id));
-    await waitFor(() => expect(within(panel).queryAllByText("Loading…")).toHaveLength(0));
-    await person.click(within(panel).getAllByTestId("shift-group")[0]!.querySelector("summary")!);
-    await waitFor(() => expect(bridge.agentShiftRows).toHaveBeenCalled());
-    expect(vi.mocked(bridge.agentShiftRows).mock.calls.at(-1)?.slice(4)).toEqual([sam.id, otherProject.id]);
-
-    // Act: back to every project
-    await pickProject(person, panel, "All projects");
-
-    // Assert
-    await waitFor(() => expect(bridge.workspaceReport).toHaveBeenLastCalledWith(expect.any(String), expect.any(String), undefined));
-    await waitFor(() => expect(bridge.liveAgentSessions).toHaveBeenLastCalledWith(undefined));
-  });
-
-  it("never serves a project's own page from the main screen's live day", async () => {
-    // Arrange
-    const bridge = bridgeFor();
-    const person = userEvent.setup();
-    render(<App bridge={bridge} />);
-    const panel = await openAllStats(person);
-    await pickPerson(person, panel, user.name);
-    await within(panel).findByLabelText(`Totals for ${user.name}`);
-    expect(bridge.meStats).toHaveBeenCalledTimes(1);
-
-    // Act
-    await pickProject(person, panel, project.name);
-
-    // Assert: the main screen's day is every project's, so it cannot stand for one's.
-    await waitFor(() => expect(bridge.meStats).toHaveBeenLastCalledWith(expect.any(String), expect.any(String), user.id, project.id));
-  });
-
-  it("blanks the team's figures while another project's read is on its way", async () => {
-    // Arrange: the project's team read never lands.
-    const bridge = bridgeFor({
-      workspaceReport: vi.fn().mockImplementation((_fromAt?: string, _toExclusiveAt?: string, scope?: string) => (
-        scope === undefined ? Promise.resolve(workspaceReport) : new Promise(() => undefined)
-      )),
-    });
-    const person = userEvent.setup();
-    render(<App bridge={bridge} />);
-    const panel = await openAgentsPage(person);
-    expect(teamTotal(panel, "Active time")).toHaveTextContent("2h 56m");
-
-    // Act
-    await pickProject(person, panel, project.name);
-
-    // Assert: the all-projects figure is gone rather than left under the project's name.
-    await waitFor(() => expect(within(panel).queryByLabelText("Totals")).not.toBeInTheDocument());
-    expect(within(panel).getByText("Loading…")).toBeInTheDocument();
-  });
-
-  it("opens Custom on the picked project's whole lifetime, and offers it again after an edit", async () => {
-    // Arrange: Field work was created on the 20th of July.
-    pinToday();
-    const person = userEvent.setup();
-    render(<App bridge={bridgeFor()} />);
-    const panel = await openAllStats(person);
-    await pickProject(person, panel, project.name);
-
-    // Act
-    await person.click(pickCustom(panel));
-
-    // Assert
-    expect(within(panel).getByLabelText("From")).toHaveValue("2026-07-20");
-    expect(within(panel).getByLabelText("To")).toHaveValue("2026-08-06");
-    const lifetime = within(panel).getByRole("button", { name: "Project lifetime" });
-    expect(lifetime).toHaveAttribute("aria-pressed", "true");
-
-    // Act: narrow it, then ask for the lifetime back.
-    fireEvent.change(within(panel).getByLabelText("From"), { target: { value: "2026-08-01" } });
-    expect(lifetime).toHaveAttribute("aria-pressed", "false");
-    await person.click(lifetime);
-
-    // Assert
-    expect(within(panel).getByLabelText("From")).toHaveValue("2026-07-20");
-  });
-
-  it("cuts a lifetime longer than the reports read to the project's last 366 days, and says so", async () => {
-    // Arrange: Field work began 2026-07-20, over a year before this day; the reports read at most 367 days.
-    vi.setSystemTime(new Date(2027, 7, 6, 15));
-    const bridge = bridgeFor();
-    const person = userEvent.setup();
-    render(<App bridge={bridge} />);
-    const panel = await openAllStats(person);
-    await pickProject(person, panel, project.name);
-
-    // Act
-    await person.click(pickCustom(panel));
-
-    // Assert
-    expect(within(panel).getByLabelText("From")).toHaveValue("2026-08-06");
-    expect(within(panel).getByLabelText("To")).toHaveValue("2027-08-06");
-    expect(within(panel).getByRole("button", { name: "Project lifetime" })).toHaveAttribute("aria-pressed", "true");
-    await waitFor(() => expect(bridge.workspaceReport).toHaveBeenLastCalledWith(
-      new Date(2026, 7, 6).toISOString(),
-      new Date(2027, 7, 7).toISOString(),
-      project.id,
-    ));
-    expect(within(panel).getByText(/^Project's last 366 days · /)).toBeInTheDocument();
-  });
-
+  
+  
+  
+  
+  
   /// The instants a read is sent for custom days on the viewer's own clock: the first day's midnight to the midnight after the last.
-  const readFor = (from: string, to: string): [string, string, undefined] => {
+  const readFor = (from: string, to: string): [string, string] => {
     const [fromYear, fromMonth, fromDate] = from.split("-").map(Number);
     const [toYear, toMonth, toDate] = to.split("-").map(Number);
-    return [new Date(fromYear!, fromMonth! - 1, fromDate!).toISOString(), new Date(toYear!, toMonth! - 1, toDate! + 1).toISOString(), undefined];
+    return [new Date(fromYear!, fromMonth! - 1, fromDate!).toISOString(), new Date(toYear!, toMonth! - 1, toDate! + 1).toISOString()];
   };
   const dayNote = /^Pick a From day on or before To/;
   const openLastWeek = async (bridge: ReturnType<typeof bridgeFor>): Promise<HTMLElement> => {
@@ -3250,7 +3033,7 @@ describe("the agents and repos on the one page", () => {
     render(<App bridge={bridge} />);
     const panel = await openAgentsPage(person);
     await pickPerson(person, panel, "Sam");
-    await waitFor(() => expect(bridge.agentShifts).toHaveBeenLastCalledWith(expect.any(String), expect.any(String), sam.id, undefined));
+    await waitFor(() => expect(bridge.agentShifts).toHaveBeenLastCalledWith(expect.any(String), expect.any(String), sam.id));
     await waitFor(() => expect(within(panel).queryAllByText("Loading…")).toHaveLength(0));
 
     // Act
