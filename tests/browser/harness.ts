@@ -370,3 +370,29 @@ export async function openLiveNow(page: Page, app: "desktop" | "web"): Promise<v
     </div></section></div></main>`);
   await applyStylesheet(page, app, ".modal-overlay", ".tv", ".live-sessions", ".live-tile-list");
 }
+
+/**
+ * The desktop app's sign-in screen, in the markup its signed-out branch
+ * renders. The app needs the Tauri host to boot, so its screen is drawn here
+ * over the desktop's own stylesheet.
+ */
+export async function openDesktopSignIn(page: Page): Promise<void> {
+  await page.setContent(`
+    <main class="app-shell">
+      <header class="titlebar"><span class="titlebar-title">SIQshift</span></header>
+      <div class="center-stage">
+        <section class="sign-in-panel card" aria-labelledby="sign-in-title">
+          <h1 id="sign-in-title">Sign in</h1>
+          <p class="subtle">SIQshift keeps your hours for you.</p>
+          <form>
+            <label>Email<input type="email" autocomplete="email" required></label>
+            <label>Password<input type="password" autocomplete="current-password" required></label>
+            <button class="signal-button" type="submit">Sign in</button>
+          </form>
+          <button class="link-button" type="button">Forgot password?</button>
+          <button class="link-button" type="button">New here? Create an account</button>
+        </section>
+      </div>
+    </main>`);
+  await applyStylesheet(page, "desktop", ".center-stage");
+}

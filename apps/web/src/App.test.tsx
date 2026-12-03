@@ -2117,6 +2117,47 @@ describe("getting the desktop app", () => {
     expect(screen.getByRole("dialog", { name: dialogName })).toBeInTheDocument();
   });
 
+  it("offers the password reset beside sign-in and not beside sign-up", async () => {
+    // Arrange
+    const person = userEvent.setup();
+    render(<App client={clientFor()} />);
+    const header = within(await screen.findByRole("navigation", { name: "SIQshift navigation" }));
+
+    // Act
+    await person.click(header.getByRole("button", { name: "Sign in" }));
+    const signInDialog = within(screen.getByRole("dialog", { name: "Sign in" }));
+    const forgot = signInDialog.getByRole("link", { name: "Forgot password?" });
+    await person.click(signInDialog.getByRole("button", { name: "New here? Create an account" }));
+
+    // Assert
+    expect(forgot).toHaveAttribute("href", "/forgot-password");
+    expect(within(screen.getByRole("dialog", { name: "Create your account" })).queryByRole("link", { name: "Forgot password?" })).not.toBeInTheDocument();
+  });
+
+  it("opens the Sign in window and clears the address when it is sent back to sign in", async () => {
+    // Arrange
+    window.history.replaceState(null, "", "/?sign-in");
+
+    // Act
+    render(<App client={clientFor()} />);
+
+    // Assert
+    expect(await screen.findByRole("dialog", { name: "Sign in" })).toBeInTheDocument();
+    expect(window.location.pathname + window.location.search).toBe("/");
+  });
+
+  it("leaves the sign-in window shut when nobody asked for it", async () => {
+    // Arrange
+    window.history.replaceState(null, "", "/");
+
+    // Act
+    render(<App client={clientFor()} />);
+    await screen.findByRole("navigation", { name: "SIQshift navigation" });
+
+    // Assert
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
   it("offers both signed installers in the landing hero before sign-in, never the unsigned test release", async () => {
     // Arrange
     const { container } = render(<App client={clientFor()} />);

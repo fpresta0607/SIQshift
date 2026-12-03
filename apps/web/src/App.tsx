@@ -284,7 +284,14 @@ export const App = ({ client }: AppProps) => {
     let cancelled = false;
     void client.restoreSession().then((restored) => {
       if (cancelled) return;
-      if (restored) setSignedIn(true);
+      if (restored) {
+        setSignedIn(true);
+      } else if (new URLSearchParams(window.location.search).has("sign-in")) {
+        // The password pages send people back here to sign in with the new password.
+        setMode("sign-in");
+        setAuthOpen(true);
+        window.history.replaceState(null, "", "/");
+      }
       setBooting(false);
     });
     return () => {
@@ -923,6 +930,7 @@ export const App = ({ client }: AppProps) => {
               {authBusy ? "Working…" : isSignUp ? "Create account" : "Sign in"}
             </button>
           </form>
+          {!isSignUp && <a className="link" href="/forgot-password">Forgot password?</a>}
           <button className="link" type="button" disabled={authBusy} onClick={() => { setMode(isSignUp ? "sign-in" : "sign-up"); setAuthError(undefined); setPassword(""); }}>
             {isSignUp ? "Already have an account? Sign in" : "New here? Create an account"}
           </button>

@@ -266,6 +266,7 @@ const bridgeFor = (overrides: Partial<TimerBridge> = {}): TimerBridge => ({
   permissionRequest: vi.fn().mockResolvedValue([]),
   permissionDecline: vi.fn().mockResolvedValue([]),
   permissionOpenSettings: vi.fn().mockResolvedValue(undefined),
+  openPasswordReset: vi.fn().mockResolvedValue(undefined),
   appIsTranslocated: vi.fn().mockResolvedValue(false),
   updateIsFailing: vi.fn().mockResolvedValue(false),
   sessionSelectProject: vi.fn().mockResolvedValue(status),
@@ -370,6 +371,36 @@ describe("sign-in", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Those details did not match.");
     expect(screen.getByRole("heading", { name: "Sign in" })).toBeInTheDocument();
+  });
+
+  it("opens the web password reset from the sign-in screen", async () => {
+    const openPasswordReset = vi.fn().mockResolvedValue(undefined);
+    const person = userEvent.setup();
+    render(<App bridge={bridgeFor({ bootstrap: vi.fn().mockResolvedValue({ kind: "signed-out" }), openPasswordReset })} />);
+
+    await person.click(await screen.findByRole("button", { name: "Forgot password?" }));
+
+    expect(openPasswordReset).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not offer the password reset on the sign-up screen", async () => {
+    const person = userEvent.setup();
+    render(<App bridge={bridgeFor({ bootstrap: vi.fn().mockResolvedValue({ kind: "signed-out" }) })} />);
+
+    await person.click(await screen.findByRole("button", { name: "New here? Create an account" }));
+
+    expect(screen.getByRole("heading", { name: "Create your account" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Forgot password?" })).not.toBeInTheDocument();
+  });
+
+  it("says why the password reset page did not open", async () => {
+    const openPasswordReset = vi.fn().mockRejectedValue({ kind: "unknown", message: "The password reset page could not be opened." });
+    const person = userEvent.setup();
+    render(<App bridge={bridgeFor({ bootstrap: vi.fn().mockResolvedValue({ kind: "signed-out" }), openPasswordReset })} />);
+
+    await person.click(await screen.findByRole("button", { name: "Forgot password?" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("The password reset page could not be opened.");
   });
 
   // Issue 84: a sign-up for an email the sign-in service already holds, with

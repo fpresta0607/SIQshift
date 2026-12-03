@@ -23,15 +23,16 @@
 /* The hero download button's look - a mint fill with a soft green glow - and
    its one hover: the button lifts a little and the glow grows. The sign-up
    form's Create account wears both, and keyboard focus shows what hover does. */
-.landing-primary, .auth-dialog .primary, .auth-dialog .primary:disabled { border: 1px solid var(--mint); background: linear-gradient(110deg, var(--accent-green), var(--mint)); color: var(--body-bg); box-shadow: 0 0 28px color-mix(in srgb, var(--accent-green) 10%, transparent); transition: background .2s, border-color .2s, box-shadow .2s, transform .2s; }
+.landing-primary, .auth-dialog .primary, .auth-dialog .primary:disabled, .auth-page .primary, .auth-page .primary:disabled { border: 1px solid var(--mint); background: linear-gradient(110deg, var(--accent-green), var(--mint)); color: var(--body-bg); box-shadow: 0 0 28px color-mix(in srgb, var(--accent-green) 10%, transparent); transition: background .2s, border-color .2s, box-shadow .2s, transform .2s; }
 .landing-primary:hover, .landing-primary:focus-visible,
-.auth-dialog .primary:enabled:hover, .auth-dialog .primary:focus-visible { border-color: var(--mint); background: var(--mint); box-shadow: 0 0 36px color-mix(in srgb, var(--accent-green) 32%, transparent); }
+.auth-dialog .primary:enabled:hover, .auth-dialog .primary:focus-visible, .auth-page .primary:not(:disabled):hover, .auth-page .primary:focus-visible { border-color: var(--mint); background: var(--mint); box-shadow: 0 0 36px color-mix(in srgb, var(--accent-green) 32%, transparent); }
 /* Sign in sits beside Sign up in the nav as its outlined twin, with the same hover. */
 .landing-header nav .landing-header-sign-in { border: 1px solid var(--glass-border-hover); transition: border-color .2s, box-shadow .2s, transform .2s; }
 .landing-header nav .landing-header-sign-in:hover, .landing-header nav .landing-header-sign-in:focus-visible { border-color: var(--mint); box-shadow: 0 0 24px color-mix(in srgb, var(--accent-green) 18%, transparent); }
 @media (prefers-reduced-motion: no-preference) {
   .landing-primary:hover, .landing-primary:focus-visible,
   .auth-dialog .primary:enabled:hover, .auth-dialog .primary:focus-visible,
+  .auth-page .primary:not(:disabled):hover, .auth-page .primary:focus-visible,
   .landing-header nav .landing-header-sign-in:hover, .landing-header nav .landing-header-sign-in:focus-visible { transform: translateY(-2px); }
 }
 .landing-primary > span { font-size: 1.2rem; }
@@ -72,12 +73,17 @@
 .auth-dialog:hover { background: color-mix(in srgb, var(--body-bg) 97%, var(--accent-green)); }
 .auth-dialog::backdrop { background: color-mix(in srgb, var(--body-bg) 75%, transparent); backdrop-filter: blur(12px); }
 .auth-dialog .eyebrow { padding-right: 30px; }
-.auth-dialog h2 { margin-top: 10px; font-size: 1.75rem; line-height: 1.15; letter-spacing: -.025em; }
+.auth-dialog h2, .auth-page h1 { margin-top: 10px; font-size: 1.75rem; line-height: 1.15; letter-spacing: -.025em; }
 .auth-close { position: absolute; right: 8px; top: 8px; width: 44px; height: 44px; border: none; background: transparent; color: var(--text-secondary); font-size: 1.65rem; font-weight: 400; }
 .auth-close:hover { color: white; }
-.auth-dialog input { min-height: 44px; font-size: 16px; }
-.auth-dialog .primary { min-height: 48px; text-transform: none; letter-spacing: normal; }
-.auth-dialog .link { min-height: 44px; }
+.auth-dialog input, .auth-page input { min-height: 44px; font-size: 16px; }
+.auth-dialog .primary, .auth-page .primary { min-height: 48px; text-transform: none; letter-spacing: normal; }
+.auth-dialog .link, .auth-page .link { min-height: 44px; }
+.auth-dialog a.link, .auth-page a.link, .auth-page a.primary { display: flex; align-items: center; justify-content: center; width: 100%; }
+/* A link drawn as the primary button takes the button's own shape and type. */
+.auth-page a.primary { margin-top: 16px; border-radius: 9999px; font-size: .84rem; font-weight: 650; text-decoration: none; }
+/* The shell centres its column on the content, so the card states the dialog's width itself. */
+.auth-page { width: min(380px, calc(100vw - 40px)); }
 @media (max-width: 767px) {
   .landing-header { top: max(14px, env(safe-area-inset-top)); padding: 16px 20px; }
   .landing-siq-logo { width: 126px; }
@@ -100,7 +106,7 @@
   .landing-footer { margin: 0 20px; padding: 20px 0; flex-wrap: wrap; gap: 2px 20px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .landing *, .auth-dialog, .auth-dialog * { scroll-behavior: auto; transition: none !important; animation: none; }
+  .landing *, .auth-dialog, .auth-dialog *, .auth-page, .auth-page * { scroll-behavior: auto; transition: none !important; animation: none; }
 }
 
 /* Product identity. The example workspace is the shared `.tv` team view. */

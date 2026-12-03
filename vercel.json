@@ -2,6 +2,10 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "buildCommand": "pnpm --filter @siqshift/web build",
   "outputDirectory": "apps/web/dist",
+  "rewrites": [
+    { "source": "/forgot-password", "destination": "/index.html" },
+    { "source": "/reset-password", "destination": "/index.html" }
+  ],
   "headers": [
     {
       "source": "/(.*)",
