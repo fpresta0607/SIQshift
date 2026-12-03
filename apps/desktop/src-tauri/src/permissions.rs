@@ -20,13 +20,10 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 
 use crate::api::{ApiResult, BridgeError, ErrorKind};
+use crate::login_item::STATUS_ENABLED;
 
 /// The folders macOS guards behind a Files and Folders grant, in the home folder.
 const PROTECTED_FOLDERS: [&str; 3] = ["Desktop", "Documents", "Downloads"];
-
-/// `SMAppServiceStatusRequiresApproval`: registered, but switched off in
-/// System Settings.
-const LOGIN_ITEM_REQUIRES_APPROVAL: isize = 2;
 
 /// The folders answer file's contents: SIQshift asked (so probing raises no
 /// new prompt), or the person said the folders are not needed (so SIQshift
@@ -86,7 +83,8 @@ pub struct PermissionStatus {
 
 /// Where the grants are visible on disk, resolved by the caller.
 pub struct PermissionPaths {
-    /// The plist the autostart plugin writes to ~/Library/LaunchAgents.
+    /// The plist the autostart plugin writes to ~/Library/LaunchAgents, the
+    /// login start before macOS 13.
     pub login_item_plist: PathBuf,
     /// The person's answer about the protected folders; absent until asked.
     pub folders_answer: PathBuf,
@@ -102,10 +100,7 @@ pub fn statuses(paths: &PermissionPaths) -> Vec<PermissionStatus> {
     vec![
         PermissionStatus {
             id: PermissionId::LoginItem,
-            state: login_item_state(
-                paths.login_item_plist.exists(),
-                login_item_approval(&paths.login_item_plist),
-            ),
+            state: login_item_state(login_agent_status(), paths.login_item_plist.exists()),
         },
         PermissionStatus {
             id: PermissionId::ProtectedFolders,
@@ -149,14 +144,16 @@ fn save_folders_answer(paths: &PermissionPaths, answer: &[u8]) -> ApiResult<()> 
         .map_err(|_| BridgeError::unknown("SIQshift could not save your answer."))
 }
 
-/// The plist is what launchd starts SIQshift from; without it there is no
-/// login start at all. With it, only an explicit "switched off" answer counts
-/// as missing: before macOS 13 there was no switch, and any other answer
-/// leaves launchd starting the app.
-fn login_item_state(plist_exists: bool, approval: Option<isize>) -> PermissionState {
-    match (plist_exists, approval) {
-        (false, _) | (true, Some(LOGIN_ITEM_REQUIRES_APPROVAL)) => PermissionState::Missing,
-        _ => PermissionState::Granted,
+/// From macOS 13 the login start is the bundled agent, and only an enabled one
+/// starts SIQshift: not registered, or switched off in System Settings, is
+/// missing. Before macOS 13 (no agent status) the plist is what launchd starts
+/// SIQshift from, and there was no switch.
+fn login_item_state(agent_status: Option<isize>, legacy_plist_exists: bool) -> PermissionState {
+    match agent_status {
+        Some(STATUS_ENABLED) => PermissionState::Granted,
+        Some(_) => PermissionState::Missing,
+        None if legacy_plist_exists => PermissionState::Granted,
+        None => PermissionState::Missing,
     }
 }
 
@@ -187,29 +184,16 @@ fn folder_is_accessible(folder: &Path) -> bool {
     }
 }
 
-/// `SMAppService.statusForLegacyURL`, the approval switch for a LaunchAgent
-/// plist; `None` before macOS 13, which had no switch.
+/// The bundled login agent's `SMAppService` status; `None` before macOS 13.
 #[cfg(target_os = "macos")]
-fn login_item_approval(plist: &Path) -> Option<isize> {
-    use objc2::msg_send;
-    use objc2::rc::autoreleasepool;
-    use objc2::runtime::AnyClass;
-    use objc2_foundation::{NSString, NSURL};
+fn login_agent_status() -> Option<isize> {
+    use crate::login_item::{LoginItemService, ServiceManagement};
 
-    #[link(name = "ServiceManagement", kind = "framework")]
-    extern "C" {}
-
-    let class = AnyClass::get(c"SMAppService")?;
-    let path = plist.to_str()?;
-    // Commands run on tokio workers, which have no autorelease pool.
-    autoreleasepool(|_| {
-        let url = NSURL::fileURLWithPath(&NSString::from_str(path));
-        Some(unsafe { msg_send![class, statusForLegacyURL: &*url] })
-    })
+    ServiceManagement::on_this_mac().map(|service| service.agent_status())
 }
 
 #[cfg(not(target_os = "macos"))]
-fn login_item_approval(_plist: &Path) -> Option<isize> {
+fn login_agent_status() -> Option<isize> {
     None
 }
 
@@ -235,28 +219,32 @@ mod tests {
     }
 
     #[test]
-    fn login_item_state_is_missing_without_a_plist_or_when_switched_off() {
+    fn login_item_state_is_granted_only_for_an_enabled_agent_or_an_old_plist() {
+        use crate::login_item::{
+            STATUS_NOT_FOUND, STATUS_NOT_REGISTERED, STATUS_REQUIRES_APPROVAL,
+        };
+
         let cases = [
-            (false, None, PermissionState::Missing),
-            (false, Some(1), PermissionState::Missing),
+            (Some(STATUS_ENABLED), false, PermissionState::Granted),
+            (Some(STATUS_NOT_REGISTERED), false, PermissionState::Missing),
             (
-                true,
-                Some(LOGIN_ITEM_REQUIRES_APPROVAL),
+                Some(STATUS_REQUIRES_APPROVAL),
+                false,
                 PermissionState::Missing,
             ),
-            // Enabled, not registered, not found: launchd still starts it.
-            (true, Some(1), PermissionState::Granted),
-            (true, Some(0), PermissionState::Granted),
-            (true, Some(3), PermissionState::Granted),
-            // Before macOS 13 there is no switch to read.
-            (true, None, PermissionState::Granted),
+            (Some(STATUS_NOT_FOUND), false, PermissionState::Missing),
+            // From macOS 13 an old plist left behind is not the login start.
+            (Some(STATUS_NOT_REGISTERED), true, PermissionState::Missing),
+            // Before macOS 13 there is no agent and no switch to read.
+            (None, true, PermissionState::Granted),
+            (None, false, PermissionState::Missing),
         ];
-        for (plist_exists, approval, expected) in cases {
+        for (agent_status, legacy_plist_exists, expected) in cases {
             // Act
-            let state = login_item_state(plist_exists, approval);
+            let state = login_item_state(agent_status, legacy_plist_exists);
 
             // Assert
-            assert_eq!(state, expected, "{plist_exists} {approval:?}");
+            assert_eq!(state, expected, "{agent_status:?} {legacy_plist_exists}");
         }
     }
 
@@ -432,14 +420,14 @@ mod tests {
     // `None` here means the ServiceManagement framework never loaded.
     #[cfg(target_os = "macos")]
     #[test]
-    fn login_item_approval_reads_service_management() {
-        // Arrange
-        let dir = temp_dir("approval");
-
+    fn login_agent_status_reads_service_management() {
         // Act
-        let approval = login_item_approval(&dir.join("SIQshift.plist"));
+        let status = login_agent_status();
 
         // Assert
-        assert!(approval.is_some());
+        assert!(
+            status.is_some_and(|status| (0..=3).contains(&status)),
+            "{status:?}"
+        );
     }
 }

@@ -19,6 +19,7 @@ pub mod git_evidence;
 // the git probes put each probe's whole process tree in one.
 #[cfg(windows)]
 pub mod kill_on_close_job;
+mod login_item;
 mod monitor;
 #[cfg(target_os = "macos")]
 #[doc(hidden)]
@@ -459,29 +460,49 @@ async fn browser_open_store(browser_id: String) -> ApiResult<()> {
         .map_err(|_| BridgeError::unknown("The extension store page could not be opened."))
 }
 
-/// Where the macOS grants are visible on disk: the login plist the autostart
-/// plugin names after the app, and the folders answer beside the monitor's
-/// own state.
-async fn permission_paths(
-    app: &tauri::AppHandle,
-    state: &AppState,
-) -> permissions::PermissionPaths {
-    let home = std::env::var_os("HOME")
+fn home_dir() -> PathBuf {
+    std::env::var_os("HOME")
         .map(PathBuf::from)
-        .unwrap_or_default();
-    let data_dir = state
+        .unwrap_or_default()
+}
+
+async fn app_data_dir(state: &AppState) -> PathBuf {
+    state
         .recovery_path
         .lock()
         .await
         .parent()
         .map(Path::to_path_buf)
-        .unwrap_or_default();
+        .unwrap_or_default()
+}
+
+/// The plist the autostart plugin names after the app, which is the login
+/// start before macOS 13 and what an update from an older build moves away
+/// from after it.
+fn legacy_login_plist(app: &tauri::AppHandle) -> PathBuf {
+    home_dir()
+        .join("Library/LaunchAgents")
+        .join(format!("{}.plist", app.package_info().name))
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn login_item_paths(app: &tauri::AppHandle, data_dir: &Path) -> login_item::LoginItemPaths {
+    login_item::LoginItemPaths {
+        legacy_plist: legacy_login_plist(app),
+        off_marker: data_dir.join("login-item-off"),
+    }
+}
+
+/// Where the macOS grants are visible on disk: the old login plist, and the
+/// folders answer beside the monitor's own state.
+async fn permission_paths(
+    app: &tauri::AppHandle,
+    state: &AppState,
+) -> permissions::PermissionPaths {
     permissions::PermissionPaths {
-        login_item_plist: home
-            .join("Library/LaunchAgents")
-            .join(format!("{}.plist", app.package_info().name)),
-        folders_answer: data_dir.join("protected-folders-answer"),
-        home,
+        login_item_plist: legacy_login_plist(app),
+        folders_answer: app_data_dir(state).await.join("protected-folders-answer"),
+        home: home_dir(),
     }
 }
 
@@ -525,9 +546,30 @@ async fn permission_decline(
 }
 
 /// The [Open System Settings] button: the exact pane that holds the grant.
+/// For start at login on macOS 13 and later it first registers the agent
+/// when it is not registered, such as after an update that carried an off
+/// choice over, so the pane has SIQshift to list.
 #[tauri::command]
-async fn permission_open_settings(permission_id: String) -> ApiResult<()> {
+#[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
+async fn permission_open_settings(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    permission_id: String,
+) -> ApiResult<()> {
     let id = permissions::PermissionId::from_id(&permission_id)?;
+    #[cfg(target_os = "macos")]
+    if id == permissions::PermissionId::LoginItem && !this_launch_is_translocated() {
+        let paths = login_item_paths(&app, &app_data_dir(&state).await);
+        let turned_on = tauri::async_runtime::spawn_blocking(move || {
+            login_item::ServiceManagement::on_this_mac()
+                .map_or(Ok(()), |service| login_item::turn_on(&service, &paths))
+        })
+        .await
+        .unwrap_or_else(|_| Err("the login item call did not finish".to_string()));
+        if let Err(error) = turned_on {
+            eprintln!("siqshift: could not register the login start: {error}");
+        }
+    }
     open_url(id.settings_url())
         .map_err(|_| BridgeError::unknown("System Settings could not be opened."))
 }
@@ -1063,8 +1105,9 @@ const RESTART_RETRY_INTERVAL: Duration = Duration::from_secs(60);
 ///
 /// The new build is launched through LaunchServices (`open -n`) rather than as
 /// a plain child of this process, which is how Tauri's own restart does it.
-/// The login start is a LaunchAgent whose plist (written by auto-launch 0.5.0)
-/// sets no `AbandonProcessGroup`, so launchd kills the login job's process
+/// The login start is a launchd job (the bundled agent from macOS 13, a plist
+/// auto-launch 0.5.0 wrote before it) whose plist sets no
+/// `AbandonProcessGroup`, so launchd kills the login job's process
 /// group when this process exits, and a child spawned by Tauri's restart would
 /// die with it. `open` passes this launch's arguments on, so a login launch
 /// stays hidden, and the new process checks for updates at its own launch.
@@ -1221,6 +1264,20 @@ fn app_is_translocated() -> bool {
     this_launch_is_translocated()
 }
 
+/// Start at login: from macOS 13 the agent the bundle carries, registered
+/// through `SMAppService` so System Settings lists it as SIQshift (see
+/// `login_item`). Before macOS 13 the autostart plugin's LaunchAgent plist, and
+/// on Windows its Run key, as always.
+#[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
+fn register_login_start(app: &tauri::AppHandle, data_dir: &Path) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    if let Some(service) = login_item::ServiceManagement::on_this_mac() {
+        return login_item::sync(&service, &login_item_paths(app, data_dir));
+    }
+    use tauri_plugin_autostart::ManagerExt;
+    app.autolaunch().enable().map_err(|error| error.to_string())
+}
+
 /// The login autostart launches with `--hidden`, so a second `--hidden`
 /// launch is the OS pointing at the already-running tray app, not a person
 /// asking for the window. Only a hand launch (no `--hidden`) surfaces it.
@@ -1327,11 +1384,8 @@ pub fn run() {
             // launch from Applications writes it.
             if this_launch_is_translocated() {
                 eprintln!("siqshift: running from a translocated copy, so the login autostart is left as it is");
-            } else {
-                use tauri_plugin_autostart::ManagerExt;
-                if let Err(error) = app.autolaunch().enable() {
-                    eprintln!("siqshift: could not register the login autostart: {error}");
-                }
+            } else if let Err(error) = register_login_start(app.handle(), &data_dir) {
+                eprintln!("siqshift: could not register the login autostart: {error}");
             }
             if !std::env::args().any(|argument| argument == "--hidden") {
                 if let Some(window) = app.get_webview_window("main") {

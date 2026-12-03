@@ -307,7 +307,15 @@ timer once said RECORDING above a card reading "Turn on recording in settings".
   exists, and launch repoints a dead one (a first launch from the disk image registers a
   translocated path that vanishes, issue 192). A translocated launch (an `AppTranslocation`
   path component, `is_translocated` in `lib.rs`) never writes the login item and shows the
-  move-to-Applications notice (issue 194). The browser host
+  move-to-Applications notice (issue 194).
+  From macOS 13 start at login is the agent the bundle carries at
+  `Contents/Library/LaunchAgents/com.siqshift.desktop.login.plist`, registered through
+  `SMAppService` (`login_item.rs`), because a plain plist in `~/Library/LaunchAgents` is listed
+  in System Settings under the signer's name (issue 222). Launch removes the old plist, and
+  when it was switched off writes `login-item-off` in the data folder, since an agent cannot be
+  registered switched off; the Open Login Items button forgets that and registers. The agent
+  runs the bundle's executable by name with `--hidden`, so renaming the binary breaks login
+  starts. Older macOS and Windows keep tauri-plugin-autostart. The browser host
   and the app share the same rule for `spool::browser_dir()`, so the two cannot
   drift apart the same way.
 - `SessionTracker` checkpoints a session once it has been open `SESSION_CHECKPOINT_SECONDS`:
