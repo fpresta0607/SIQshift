@@ -119,8 +119,6 @@ enum Snapshot {
         projects: Vec<TimerProject>,
         /// Where time lands when nothing else names a project.
         default_project_id: Option<String>,
-        /// The project the person pinned recording to, if they pinned one.
-        selected_project_id: Option<String>,
     },
 }
 
@@ -129,17 +127,12 @@ impl Snapshot {
         Self::SignedOut { kind: "signed-out" }
     }
 
-    fn account(
-        account: Account,
-        default_project_id: Option<String>,
-        selected_project_id: Option<String>,
-    ) -> Self {
+    fn account(account: Account, default_project_id: Option<String>) -> Self {
         Self::Account {
             kind: "ready",
             user: account.user,
             projects: account.projects,
             default_project_id,
-            selected_project_id,
         }
     }
 }
@@ -250,12 +243,7 @@ impl AppState {
                 .unwrap_or_default(),
         );
         self.monitor.set_default_project(default_project_id.clone());
-        let selected_project_id = self.monitor.status().await.selected_project_id;
-        Ok(Snapshot::account(
-            account,
-            default_project_id,
-            selected_project_id,
-        ))
+        Ok(Snapshot::account(account, default_project_id))
     }
 }
 
@@ -438,19 +426,6 @@ async fn auth_logout(state: State<'_, AppState>) -> ApiResult<()> {
         );
     }
     Ok(())
-}
-
-/// Pins recording to one project, or clears the pin so agent working
-/// directories and the default project decide again. The open session closes
-/// at its last active moment on the next tick, so a switch never backdates
-/// work into the project just chosen.
-#[tauri::command]
-async fn session_select_project(
-    state: State<'_, AppState>,
-    project_id: Option<String>,
-) -> ApiResult<MonitorStatus> {
-    state.monitor.select_project(project_id);
-    Ok(state.monitor.status().await)
 }
 
 #[tauri::command]
@@ -642,7 +617,6 @@ async fn me_stats(
     from_at: Option<String>,
     to_exclusive_at: Option<String>,
     user_id: Option<String>,
-    scope: Option<String>,
 ) -> ApiResult<MeStats> {
     let access_token = state.access_token().await?;
     state
@@ -652,7 +626,6 @@ async fn me_stats(
             from_at.as_deref(),
             to_exclusive_at.as_deref(),
             user_id.as_deref(),
-            scope.as_deref(),
         )
         .await
 }
@@ -692,7 +665,6 @@ async fn workspace_report(
     state: State<'_, AppState>,
     from_at: Option<String>,
     to_exclusive_at: Option<String>,
-    scope: Option<String>,
 ) -> ApiResult<WorkspaceReport> {
     let access_token = state.access_token().await?;
     state
@@ -701,7 +673,6 @@ async fn workspace_report(
             &access_token,
             from_at.as_deref(),
             to_exclusive_at.as_deref(),
-            scope.as_deref(),
         )
         .await
 }
@@ -719,8 +690,8 @@ async fn agent_shifts(
 
 /// One page of one group's shifts, asked for when a drawer opens. The `query`
 /// is the one the group heads were read with: a drawer that asked under a
-/// different range, for someone else or for another project would list shifts
-/// its own head never counted.
+/// different range or for someone else would list shifts its own head never
+/// counted.
 #[tauri::command]
 async fn agent_shift_rows(
     state: State<'_, AppState>,
@@ -747,18 +718,11 @@ async fn agent_shift_rows(
 }
 
 /// Who is running an agent right now, grouped by person, for the dashboard's
-/// Live now card. No bounds: the view reads now. A `scope` narrows it to one
-/// project.
+/// Live now card. No bounds: the view reads now.
 #[tauri::command]
-async fn agent_live_sessions(
-    state: State<'_, AppState>,
-    scope: Option<String>,
-) -> ApiResult<LiveAgentSessions> {
+async fn agent_live_sessions(state: State<'_, AppState>) -> ApiResult<LiveAgentSessions> {
     let access_token = state.access_token().await?;
-    state
-        .client
-        .live_agent_sessions(&access_token, scope.as_deref())
-        .await
+    state.client.live_agent_sessions(&access_token).await
 }
 
 /// How much of each coding agent's plan is left, read from what those CLIs
@@ -1385,7 +1349,6 @@ pub fn run() {
             org_overview,
             org_join,
             org_rename,
-            session_select_project,
             monitor_status,
             browser_status,
             browser_repair,
@@ -1480,26 +1443,14 @@ mod tests {
 
     #[test]
     fn an_account_snapshot_carries_the_projects_and_where_time_lands() {
-        let json = serde_json::to_value(Snapshot::account(account(), Some("p1".to_string()), None))
+        let json = serde_json::to_value(Snapshot::account(account(), Some("p1".to_string())))
             .expect("snapshot serializes");
 
         assert_eq!(json["kind"], "ready");
         assert_eq!(json["user"]["email"], "alex@example.com");
         assert_eq!(json["projects"][0]["name"], "General");
         assert_eq!(json["defaultProjectId"], "p1");
-        assert!(json["selectedProjectId"].is_null());
-    }
-
-    #[test]
-    fn an_account_snapshot_reports_a_project_the_person_pinned() {
-        let json = serde_json::to_value(Snapshot::account(
-            account(),
-            Some("p1".to_string()),
-            Some("p2".to_string()),
-        ))
-        .expect("snapshot serializes");
-
-        assert_eq!(json["selectedProjectId"], "p2");
+        assert!(json.get("selectedProjectId").is_none());
     }
 
     #[test]

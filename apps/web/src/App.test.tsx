@@ -17,7 +17,7 @@ const organization = { id: "00000000-0000-4000-8000-000000000001", name: "Lumen 
 /// The App's own Today-card tick, which these tests drive by hand.
 const TODAY_REFRESH_MS = 60_000;
 
-/// Two projects, so the filing header has something to change to.
+/// Two projects, the first the default.
 const pickableProjects = [
   { id: "p1", name: "General", createdAt: "2026-08-10T12:00:00.000Z", isArchived: false, isDefault: true },
   { id: "p2", name: "Client", createdAt: "2026-08-11T12:00:00.000Z", isArchived: false, isDefault: false },
@@ -469,41 +469,6 @@ describe("dashboard", () => {
     expect(board.getByRole("button", { name: "Show Alex's work" })).not.toHaveTextContent(/General|Client/);
   });
 
-  it("wears each project's own icon and color in the project filter", async () => {
-    // Arrange
-    const person = await signIn(clientFor({ projects: vi.fn().mockResolvedValue({ projects: pickableProjects, selectedProjectId: null }) }));
-    const stats = await openAllStats(person);
-    await stats.findByLabelText("Totals");
-
-    // Act
-    await person.click(stats.getByRole("button", { name: /^Project: / }));
-    const choices = within(stats.getByRole("radiogroup", { name: "Project" })).getAllByRole("radio");
-
-    // Assert: the pair the server sent, General's own among them.
-    expect(choices.slice(1).map((choice) => [choice.querySelector(".project-icon")?.getAttribute("data-icon"), choice.querySelector(".project-icon rect")?.getAttribute("fill")]))
-      .toEqual([["grid", "#a3b3c2"], ["rocket", "#ff9d8a"]]);
-  });
-
-  it("wears the project list's own pair in the filter for a project the report has not listed yet", async () => {
-    // Arrange: the workspace report lists only Client, so only the viewer's
-    // project list, which says General is the default, can draw General.
-    const person = await signIn(clientFor({
-      projects: vi.fn().mockResolvedValue({ projects: pickableProjects, selectedProjectId: null }),
-      workspace: vi.fn().mockResolvedValue({ ...workspaceReport, projects: [workspaceReport.projects[1]!] }),
-    }));
-    const stats = await openAllStats(person);
-    await stats.findByLabelText("Totals");
-
-    // Act
-    await person.click(stats.getByRole("button", { name: /^Project: / }));
-    const choice = within(stats.getByRole("radiogroup", { name: "Project" })).getByRole("radio", { name: "General" });
-
-    // Assert
-    const tile = choice.querySelector(".project-icon");
-    expect(tile).toHaveAttribute("data-icon", "grid");
-    expect(tile?.querySelector("rect")).toHaveAttribute("fill", "#a3b3c2");
-  });
-
   it("orders the board only by what its rows show, active or agent time", async () => {
     // Arrange
     const person = await signIn(clientFor());
@@ -914,7 +879,7 @@ describe("a person's machines", () => {
     expect(message.closest("details")).toBeNull();
   });
 
-  it("repoints the page at the new workspace's projects after a join", async () => {
+  it("repoints settings at the new workspace's projects after a join", async () => {
     const newWorkspaceProjects = [
       { id: "p9", name: "Migration", createdAt: "2026-08-20T12:00:00.000Z", isArchived: false, isDefault: true },
     ];
@@ -922,28 +887,19 @@ describe("a person's machines", () => {
       .mockResolvedValueOnce({ projects: pickableProjects, selectedProjectId: null })
       .mockResolvedValue({ projects: newWorkspaceProjects, selectedProjectId: null });
     const workspace = vi.fn().mockResolvedValue(workspaceReport);
-    const person = await signIn(clientFor({
-      projects,
-      workspace,
-      preferences: vi.fn().mockResolvedValue({ scope: "p2", range: "30d" }),
-    }));
-    await waitFor(() => expect(screen.getByTestId("filing-where")).toHaveTextContent("Client"));
+    const person = await signIn(clientFor({ projects, workspace }));
+    await screen.findByRole("heading", { name: "Lumen Studio" });
 
     const settings = await openSettings(person);
+    expect(within(settings.getByTestId("project-manage-list")).getByText("Client")).toBeInTheDocument();
     await person.type(settings.getByLabelText("Their invite code"), "ZZZZZ-YYYYY");
     await person.click(settings.getByRole("button", { name: "Join this team" }));
 
-    // The old workspace's project is gone, so the page reads everything rather
-    // than sending a scope the new workspace will refuse.
-    await waitFor(() => expect(screen.getByTestId("filing-where")).toHaveTextContent("All projects"));
-    expect(workspace.mock.calls.at(-1)?.[0]).not.toContain("scope=p2");
+    // The old workspace's projects are gone from the list.
+    const list = within(settings.getByTestId("project-manage-list"));
+    expect(await list.findByText("Migration")).toBeInTheDocument();
+    expect(list.queryByText("Client")).toBeNull();
     expect(settings.queryByRole("alert")).toBeNull();
-
-    await person.click(settings.getByRole("button", { name: "Close settings" }));
-    await person.click(screen.getByTestId("filing-change"));
-    const picker = within(screen.getByTestId("project-picker"));
-    expect(picker.getByRole("radio", { name: /Migration/ })).toBeInTheDocument();
-    expect(picker.queryByRole("radio", { name: /Client/ })).toBeNull();
   });
 
   it("rereads the day for the workspace just joined", async () => {
@@ -996,32 +952,6 @@ describe("a person's machines", () => {
     await waitFor(() => expect(agentShifts.mock.calls.length).toBeGreaterThan(agentShiftsBeforeJoin));
     expect(agentShifts.mock.calls.slice(agentShiftsBeforeJoin).map((call) => queryOf(call).get("userId"))).not.toContain("u1");
     expect(meStats.mock.calls.slice(meStatsBeforeJoin).map((call) => queryOf(call).get("userId"))).not.toContain("u1");
-  });
-
-  it("drops the old workspace's project scope even when the new list fails to load", async () => {
-    const projects = vi.fn()
-      .mockResolvedValueOnce({ projects: pickableProjects, selectedProjectId: null })
-      .mockRejectedValue(new ClientError("transient", "The project list is taking a break."));
-    const workspace = vi.fn().mockResolvedValue(workspaceReport);
-    const person = await signIn(clientFor({
-      projects,
-      workspace,
-      preferences: vi.fn().mockResolvedValue({ scope: "p2", range: "30d" }),
-    }));
-    await waitFor(() => expect(workspace.mock.calls.at(-1)?.[0]).toContain("scope=p2"));
-    const callsBeforeJoin = workspace.mock.calls.length;
-
-    const settings = await openSettings(person);
-    await person.type(settings.getByLabelText("Their invite code"), "ZZZZZ-YYYYY");
-    await person.click(settings.getByRole("button", { name: "Join this team" }));
-    await settings.findByText("The project list is taking a break.");
-
-    // The join went through, so p2 is a project of the workspace just left and
-    // the new one's API refuses it. Not one request may still carry it.
-    await waitFor(() => expect(screen.getByTestId("filing-where")).toHaveTextContent("All projects"));
-    await waitFor(() => expect(workspace.mock.calls.length).toBeGreaterThan(callsBeforeJoin));
-    const queriesAfterJoin = workspace.mock.calls.slice(callsBeforeJoin).map((call) => call[0] as string);
-    expect(queriesAfterJoin.filter((query) => query.includes("scope=p2"))).toEqual([]);
   });
 
   it("keeps a project list that fails after a successful join clear of the join form", async () => {
@@ -1094,32 +1024,6 @@ describe("a person's machines", () => {
     expect(reopened.queryByRole("button", { name: /Sam/ })).toBeNull();
   });
 
-  it("shows a board that fails on the retired scope after a join inside the panel", async () => {
-    const newWorkspaceProjects = [
-      { id: "p9", name: "Migration", createdAt: "2026-08-20T12:00:00.000Z", isArchived: false, isDefault: true },
-    ];
-    const projects = vi.fn()
-      .mockResolvedValueOnce({ projects: pickableProjects, selectedProjectId: null })
-      .mockResolvedValue({ projects: newWorkspaceProjects, selectedProjectId: null });
-    const workspace = vi.fn()
-      .mockResolvedValueOnce(workspaceReport)
-      .mockRejectedValue(new ClientError("transient", "The board is taking a break."));
-    const person = await signIn(clientFor({
-      projects,
-      workspace,
-      preferences: vi.fn().mockResolvedValue({ scope: "p2", range: "30d" }),
-    }));
-    await waitFor(() => expect(screen.getByTestId("filing-where")).toHaveTextContent("Client"));
-
-    const settings = await openSettings(person);
-    await person.type(settings.getByLabelText("Their invite code"), "ZZZZZ-YYYYY");
-    await person.click(settings.getByRole("button", { name: "Join this team" }));
-
-    // The scope was retired, so the reload runs from the scope effect - and its
-    // failure still has to reach the panel that covers the page banner.
-    expect(await settings.findByText("The board is taking a break.")).toBeInTheDocument();
-  });
-
   it("lets the download menu keep an Escape press to itself inside the settings panel", async () => {
     const person = await signIn(clientFor());
     await screen.findByRole("heading", { name: "Lumen Studio" });
@@ -1151,23 +1055,6 @@ describe("a person's machines", () => {
     // A day that loaded and holds nothing is a real zero, and reads as one.
     expect(await screen.findByTestId("today-panel-empty")).toBeInTheDocument();
     expect(screen.getByTestId("elapsed-time")).toHaveTextContent("00:00:00");
-  });
-
-  it("says the refresh failed rather than emptying the Today card down to its heading", async () => {
-    const meStats = vi.fn().mockResolvedValue({
-      ...memberStats, totalDurationSeconds: 0, projects: [], apps: [], byAgent: [], hourly: [],
-    });
-    const person = await signIn(clientFor({
-      projects: vi.fn().mockResolvedValue({ projects: pickableProjects, selectedProjectId: null }),
-      meStats,
-    }));
-    expect(await screen.findByTestId("today-panel-empty")).toBeInTheDocument();
-
-    meStats.mockRejectedValueOnce(new ClientError("transient", "Today is taking a break."));
-    await person.click(screen.getByTestId("filing-change"));
-    await person.click(within(screen.getByTestId("project-picker")).getByRole("radio", { name: /Client/ }));
-
-    expect(await screen.findByText("Could not load today's hours.")).toBeInTheDocument();
   });
 
   it("keeps the last good rows when the refresh tick fails over an unchanged project", async () => {
@@ -1232,19 +1119,23 @@ describe("a person's machines", () => {
     }
   });
 
-  it("drops the old project's rows when the day fails to load for a newly picked one", async () => {
-    const meStats = vi.fn().mockResolvedValue(memberStats);
+  it("drops the old workspace's rows when the day fails to load after a join", async () => {
+    const meStats = vi.fn()
+      .mockResolvedValueOnce(memberStats)
+      .mockRejectedValue(new ClientError("transient", "Today is taking a break."));
     const person = await signIn(clientFor({
-      projects: vi.fn().mockResolvedValue({ projects: pickableProjects, selectedProjectId: null }),
       meStats,
+      organization: vi.fn()
+        .mockResolvedValueOnce({ organization })
+        .mockResolvedValue({ organization: { ...organization, id: "00000000-0000-4000-8000-0000000000b2", name: "Nightshift" } }),
     }));
     await screen.findByTestId("session-app-list");
 
-    meStats.mockRejectedValueOnce(new ClientError("transient", "Today is taking a break."));
-    await person.click(screen.getByTestId("filing-change"));
-    await person.click(within(screen.getByTestId("project-picker")).getByRole("radio", { name: /Client/ }));
+    const settings = await openSettings(person);
+    await person.type(settings.getByLabelText("Their invite code"), "ZZZZZ-YYYYY");
+    await person.click(settings.getByRole("button", { name: "Join this team" }));
 
-    // The header now says Client, so General's hours may not sit under it.
+    // The masthead now names the new workspace, so the old one's hours may not sit under it.
     expect(await screen.findByText("Could not load today's hours.")).toBeInTheDocument();
     expect(screen.queryByTestId("session-app-list")).toBeNull();
     expect(screen.queryByTestId("project-list")).toBeNull();
@@ -2205,53 +2096,6 @@ describe("project management", () => {
     { id: "p2", name: "Client", createdAt: "2026-08-11T12:00:00.000Z", isArchived: false, isDefault: false },
   ];
 
-  it("drops the Unassigned scope and reads a stored unassigned as everything", async () => {
-    const workspace = vi.fn().mockResolvedValue(workspaceReport);
-    const person = await signIn(clientFor({
-      preferences: vi.fn().mockResolvedValue({ scope: "unassigned", range: "30d" }),
-      workspace,
-    }));
-
-    // The filing header says where the page is pointed, in the desktop app's
-    // own line above the clock.
-    await waitFor(() => expect(screen.getByTestId("filing-where")).toHaveTextContent("All projects"));
-    await person.click(screen.getByTestId("filing-change"));
-    const picker = within(screen.getByTestId("project-picker"));
-    expect(picker.getByRole("radio", { name: /All projects/ })).toHaveAttribute("aria-checked", "true");
-    expect(picker.queryByRole("radio", { name: "Unassigned" })).not.toBeInTheDocument();
-    // The board fetched the unscoped view rather than passing "unassigned" through.
-    await waitFor(() => {
-      const query = workspace.mock.calls.at(-1)?.[0] ?? "";
-      expect(query).not.toContain("scope=unassigned");
-      expect(query).not.toContain("scope=");
-    });
-  });
-
-  it("points every surface at one project when the filing header picks one", async () => {
-    const workspace = vi.fn().mockResolvedValue(workspaceReport);
-    const meStats = vi.fn().mockResolvedValue(memberStats);
-    const agentShifts = vi.fn().mockResolvedValue(agentShiftsResponse);
-    const liveAgentSessions = vi.fn().mockResolvedValue({ people: [] });
-    const person = await signIn(clientFor({
-      projects: vi.fn().mockResolvedValue({ projects: webProjects, selectedProjectId: null }),
-      workspace,
-      meStats,
-      agentShifts,
-      liveAgentSessions,
-    }));
-    await screen.findByRole("heading", { name: "Lumen Studio" });
-
-    await person.click(screen.getByTestId("filing-change"));
-    await person.click(within(screen.getByTestId("project-picker")).getByRole("radio", { name: /Client/ }));
-    await openAllStats(person);
-
-    expect(screen.getByTestId("filing-where")).toHaveTextContent("Client");
-    await waitFor(() => expect(workspace.mock.calls.at(-1)?.[0]).toContain("scope=p2"));
-    await waitFor(() => expect(meStats.mock.calls.at(-1)?.[0]).toContain("scope=p2"));
-    await waitFor(() => expect(agentShifts.mock.calls.at(-1)?.[0]).toContain("scope=p2"));
-    await waitFor(() => expect(liveAgentSessions.mock.calls.at(-1)?.[0]).toContain("scope=p2"));
-  });
-
   it("renames a project from the settings panel", async () => {
     const updateProject = vi.fn().mockResolvedValue(webProjects[1]);
     const person = await signIn(clientFor({
@@ -2415,7 +2259,107 @@ describe("project management", () => {
   });
 });
 
-describe("the New project box", () => {
+describe("no project choice on the web", () => {
+  const threeProjects = [
+    ...pickableProjects,
+    { id: "p3", name: "Internal", createdAt: "2026-08-12T12:00:00.000Z", isArchived: false, isDefault: false },
+  ];
+  const listedThree = () => vi.fn().mockResolvedValue({ projects: threeProjects, selectedProjectId: null });
+  // A scope saved by an older build must not steer any read.
+  const savedScope = () => vi.fn().mockResolvedValue({ scope: "p2", range: "30d" });
+  const emptyReport = { rows: [], totalDurationSeconds: 0, filters: {}, pagination: { page: 1, pageSize: 25, totalRows: 0, totalPages: 0 } };
+
+  it("draws no Change button and no Show time from picker, and reads today across every project", async () => {
+    // Arrange
+    const meStats = vi.fn().mockResolvedValue(memberStats);
+
+    // Act
+    await signIn(clientFor({ projects: listedThree(), preferences: savedScope(), meStats }));
+    await screen.findByRole("heading", { name: "Lumen Studio" });
+    await waitFor(() => expect(meStats).toHaveBeenCalled());
+
+    // Assert
+    expect(screen.queryByRole("button", { name: "Change" })).toBeNull();
+    expect(screen.queryByTestId("filing-where")).toBeNull();
+    expect(screen.queryByRole("radiogroup", { name: "Show time from" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "New project…" })).toBeNull();
+    expect(meStats.mock.calls.map((call) => queryOf(call).has("scope"))).not.toContain(true);
+  });
+
+  it("draws no project filter on All stats and sends no scope on any read", async () => {
+    // Arrange
+    const workspace = vi.fn().mockResolvedValue(workspaceReport);
+    const meStats = vi.fn().mockImplementation(meStatsPerPerson);
+    const agentShifts = vi.fn().mockImplementation(agentShiftsPerPerson);
+    const liveAgentSessions = vi.fn().mockResolvedValue({ people: [] });
+    const report = vi.fn().mockResolvedValue(emptyReport);
+    const person = await signIn(clientFor({
+      projects: listedThree(), preferences: savedScope(), workspace, meStats, agentShifts, liveAgentSessions, report,
+    }));
+
+    // Act: a person picked and the history open, so every read is in play.
+    const stats = await openAllStats(person);
+    await stats.findByLabelText("Totals");
+    await pickPerson(person, stats, "Sam");
+    await stats.findByLabelText("Totals for Sam");
+    await person.click(stats.getByText(/Recent sessions/));
+    await waitFor(() => expect(report).toHaveBeenCalled());
+    await person.click(stats.getByRole("button", { name: "Custom" }));
+
+    // Assert
+    expect(stats.queryByRole("button", { name: /^Project: / })).toBeNull();
+    expect(stats.queryByRole("button", { name: "Project lifetime" })).toBeNull();
+    expect(stats.getByText(/^Custom · /)).toBeInTheDocument();
+    for (const read of [workspace, meStats, agentShifts, liveAgentSessions, report]) {
+      expect(read.mock.calls.map((call) => queryOf(call).has("scope"))).not.toContain(true);
+    }
+  });
+
+  it("saves the range alone as the view preference and ignores a saved scope", async () => {
+    // Arrange
+    const updatePreferences = vi.fn().mockResolvedValue({ scope: "p2", range: "7d" });
+    const person = await signIn(clientFor({ projects: listedThree(), preferences: savedScope(), updatePreferences }));
+    const stats = await openAllStats(person);
+    await stats.findByLabelText("Totals");
+
+    // Act
+    await person.click(stats.getByRole("button", { name: "7d" }));
+
+    // Assert
+    await waitFor(() => expect(updatePreferences).toHaveBeenCalledWith({ range: "7d" }));
+    expect(updatePreferences.mock.calls.map(([preferences]) => Object.keys(preferences as object))).not.toContainEqual(expect.arrayContaining(["scope"]));
+  });
+
+  it("makes a project from the settings Projects group, linked to the repository picked", async () => {
+    // Arrange
+    const repositories = [
+      { repoKey: "github.com/acme/web-shop", name: "web-shop", remote: "github.com/acme/web-shop", repoRoot: "C:/dev/web-shop" },
+    ];
+    const created = { id: "p9", name: "web-shop", createdAt: "2026-08-13T12:00:00.000Z", isArchived: false, isDefault: false };
+    const createProject = vi.fn().mockResolvedValue(created);
+    const projects = vi.fn()
+      .mockResolvedValueOnce({ projects: threeProjects, selectedProjectId: null })
+      .mockResolvedValue({ projects: [...threeProjects, created], selectedProjectId: null });
+    const repositoryChoices = vi.fn().mockResolvedValue({ repositories });
+    const person = await signIn(clientFor({ projects, createProject, repositoryChoices }));
+    await screen.findByRole("heading", { name: "Lumen Studio" });
+    const settings = await openSettings(person);
+
+    // Act
+    await person.click(settings.getByRole("button", { name: "New project…" }));
+    await person.click(within(await settings.findByTestId("repo-pick")).getByRole("button", { name: /web-shop/ }));
+    await person.click(settings.getByRole("button", { name: "Create project" }));
+
+    // Assert
+    await waitFor(() => expect(createProject).toHaveBeenCalledWith("web-shop", "github.com/acme/web-shop"));
+    expect(repositoryChoices).toHaveBeenCalled();
+    const manageList = within(await settings.findByTestId("project-manage-list"));
+    expect(await manageList.findByText("web-shop")).toBeInTheDocument();
+    expect(settings.queryByLabelText("New project name")).toBeNull();
+  });
+});
+
+describe("the New project box in settings", () => {
   const repositories = [
     { repoKey: "github.com/acme/clock-in", name: "clock-in", remote: "github.com/acme/clock-in", repoRoot: "C:/dev/clock-in" },
     { repoKey: "path:D:/work/shop-admin", name: "shop-admin", remote: null, repoRoot: "D:/work/shop-admin" },
@@ -2426,8 +2370,8 @@ describe("the New project box", () => {
   async function openBox(client: Client) {
     const person = await signIn(client);
     await screen.findByRole("heading", { name: "Lumen Studio" });
-    await person.click(screen.getByTestId("filing-change"));
-    await person.click(screen.getByRole("button", { name: "New project…" }));
+    const settings = await openSettings(person);
+    await person.click(settings.getByRole("button", { name: "New project…" }));
     return person;
   }
 
@@ -2680,94 +2624,6 @@ describe("the dashboard's filter", () => {
     const query = queryOf(call);
     return { fromAt: query.get("fromAt"), toExclusiveAt: query.get("toExclusiveAt") };
   };
-  const pickProject = async (person: Person, stats: ReturnType<typeof within>, name: RegExp) => {
-    await person.click(stats.getByRole("button", { name: /^Project: / }));
-    await person.click(within(stats.getByRole("radiogroup", { name: "Project" })).getByRole("radio", { name }));
-  };
-  const twoProjects = () => vi.fn().mockResolvedValue({ projects: pickableProjects, selectedProjectId: null });
-
-  it.each([
-    ["one project", [pickableProjects[0]!], false],
-    ["two projects", pickableProjects, true],
-  ])("draws the project filter only when the workspace has two or more projects: %s", async (_name, listed, isShown) => {
-    // Arrange
-    const person = await signIn(clientFor({ projects: vi.fn().mockResolvedValue({ projects: listed, selectedProjectId: null }) }));
-
-    // Act
-    const stats = await openAllStats(person);
-    await stats.findByLabelText("Totals");
-
-    // Assert: the range is always there, the project picker only with a choice to make.
-    expect(stats.getByRole("group", { name: "Date range" })).toBeInTheDocument();
-    expect(stats.queryByRole("button", { name: /^Project: / }) !== null).toBe(isShown);
-  });
-
-  it.each([
-    ["saved in the preferences", "p1", false],
-    ["picked on the home screen", "all", true],
-  ])("keeps the home screen on a project the one-project workspace has while All stats reads All projects: %s", async (_name, savedScope, isPickedOnHome) => {
-    // Arrange: one project, so the filter on the All stats page is not drawn.
-    const workspace = vi.fn().mockResolvedValue(workspaceReport);
-    const meStats = vi.fn().mockResolvedValue(memberStats);
-    const agentShifts = vi.fn().mockResolvedValue(agentShiftsResponse);
-    const liveAgentSessions = vi.fn().mockResolvedValue({ people: [] });
-    const updatePreferences = vi.fn().mockResolvedValue({ scope: "all", range: "30d" });
-    const person = await signIn(clientFor({
-      preferences: vi.fn().mockResolvedValue({ scope: savedScope, range: "30d" }),
-      updatePreferences,
-      workspace,
-      meStats,
-      agentShifts,
-      liveAgentSessions,
-    }));
-    await screen.findByRole("heading", { name: "Lumen Studio" });
-
-    // Act
-    if (isPickedOnHome) {
-      await person.click(screen.getByTestId("filing-change"));
-      await person.click(within(screen.getByTestId("project-picker")).getByRole("radio", { name: /General/ }));
-    }
-    const stats = await openAllStats(person);
-    await stats.findByLabelText("Totals");
-
-    // Assert: the home screen stays on the project it was given or picked.
-    await waitFor(() => expect(screen.getByTestId("filing-where")).toHaveTextContent("General"));
-    const todayReads = meStats.mock.calls.filter((call) => !queryOf(call).has("userId"));
-    expect(queryOf(todayReads.at(-1)).get("scope")).toBe("p1");
-    // Assert: the page reads everything, and its filter has no choice to show.
-    for (const read of [workspace, agentShifts, liveAgentSessions]) {
-      await waitFor(() => expect(read).toHaveBeenCalled());
-      expect(read.mock.calls.map((call) => queryOf(call).has("scope"))).not.toContain(true);
-    }
-    expect(stats.queryByRole("button", { name: /^Project: / })).not.toBeInTheDocument();
-    expect(updatePreferences.mock.calls.map(([preferences]) => (preferences as { scope: string }).scope)).not.toContain("all");
-  });
-
-  it.each([
-    ["the project list fails to load", () => vi.fn().mockRejectedValue(new ClientError("transient", "The project list is taking a break."))],
-    ["the workspace lists no project yet", () => vi.fn().mockResolvedValue({ projects: [], selectedProjectId: null })],
-  ])("keeps the saved project when %s, instead of saving All projects over it", async (_name, projectsRead) => {
-    // Arrange: a project saved on another device, and a list that cannot confirm it.
-    const meStats = vi.fn().mockResolvedValue(memberStats);
-    const updatePreferences = vi.fn().mockResolvedValue({ scope: "p2", range: "30d" });
-    await signIn(clientFor({
-      projects: projectsRead(),
-      preferences: vi.fn().mockResolvedValue({ scope: "p2", range: "30d" }),
-      updatePreferences,
-      meStats,
-    }));
-
-    // Act
-    await screen.findByRole("heading", { name: "Lumen Studio" });
-    await waitFor(() => expect(meStats).toHaveBeenCalled());
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    });
-
-    // Assert: the day is read for the saved project and nothing was saved over it.
-    expect(queryOf(meStats.mock.calls.at(-1)).get("scope")).toBe("p2");
-    expect(updatePreferences).not.toHaveBeenCalled();
-  });
 
   it("sends custom days as local midnights to every read, and never saves them as a preference", async () => {
     // Arrange: a person picked and the history open, so every read is in play.
@@ -2819,7 +2675,7 @@ describe("the dashboard's filter", () => {
     expect(stats.getByText(/^Last 7 days · /)).toBeInTheDocument();
   });
 
-  it("opens Custom on the last week when no project is picked", async () => {
+  it("opens Custom on the last week", async () => {
     // Arrange
     const person = await signIn(clientFor());
     const stats = await openAllStats(person);
@@ -2835,123 +2691,6 @@ describe("the dashboard's filter", () => {
     expect(stats.queryByRole("button", { name: "Project lifetime" })).not.toBeInTheDocument();
   });
 
-  it("offers every project with its icon, and the one picked narrows every read to it", async () => {
-    // Arrange: the page's one project scope, so the main screen's picker follows it.
-    const workspace = vi.fn().mockResolvedValue(workspaceReport);
-    const meStats = vi.fn().mockImplementation(meStatsPerPerson);
-    const agentShifts = vi.fn().mockImplementation(agentShiftsPerPerson);
-    const liveAgentSessions = vi.fn().mockResolvedValue({ people: [] });
-    const report = vi.fn().mockResolvedValue({ rows: [], totalDurationSeconds: 0, filters: {}, pagination: { page: 1, pageSize: 25, totalRows: 0, totalPages: 0 } });
-    const person = await signIn(clientFor({ projects: twoProjects(), workspace, meStats, agentShifts, liveAgentSessions, report }));
-    const stats = await openAllStats(person);
-    await stats.findByLabelText("Totals");
-    await pickPerson(person, stats, "Sam");
-    await stats.findByLabelText("Totals for Sam");
-    await person.click(stats.getByText(/Recent sessions/));
-    expect(stats.getByRole("button", { name: "Project: All projects" })).toBeInTheDocument();
-
-    // Act
-    await person.click(stats.getByRole("button", { name: /^Project: / }));
-    const choices = within(stats.getByRole("radiogroup", { name: "Project" })).getAllByRole("radio");
-    await person.click(choices.find((choice) => choice.textContent === "Client")!);
-
-    // Assert
-    expect(choices.map((choice) => choice.textContent)).toEqual(["All projects", "General", "Client"]);
-    expect(choices.slice(1).every((choice) => choice.querySelector(".project-icon") !== null)).toBe(true);
-    expect(choices[0]).toHaveAttribute("aria-checked", "true");
-    expect(stats.getByRole("button", { name: "Project: Client" })).toBeInTheDocument();
-    const scoped = (mock: ReturnType<typeof vi.fn>) => queryOf(mock.mock.calls.at(-1)).get("scope");
-    await waitFor(() => expect(scoped(workspace)).toBe("p2"));
-    await waitFor(() => expect(scoped(agentShifts)).toBe("p2"));
-    await waitFor(() => expect(scoped(report)).toBe("p2"));
-    await waitFor(() => expect(scoped(liveAgentSessions)).toBe("p2"));
-    await waitFor(() => expect(queryOf(meStats.mock.calls.filter((call) => queryOf(call).has("userId")).at(-1)).get("scope")).toBe("p2"));
-    // The same state the main screen's picker sets.
-    expect(screen.getByTestId("filing-where")).toHaveTextContent("Client");
-
-    // Act: and back to everything.
-    await person.click(stats.getByRole("button", { name: /^Project: / }));
-    await person.click(within(stats.getByRole("radiogroup", { name: "Project" })).getByRole("radio", { name: "All projects" }));
-
-    // Assert
-    await waitFor(() => expect(queryOf(workspace.mock.calls.at(-1)).has("scope")).toBe(false));
-    expect(stats.getByRole("button", { name: "Project: All projects" })).toBeInTheDocument();
-  });
-
-  it("opens Custom on the picked project's lifetime, and offers it again when the days move", async () => {
-    // Arrange: Client was created 2026-08-11, so its lifetime runs from that day to today.
-    const workspace = vi.fn().mockResolvedValue(workspaceReport);
-    const person = await signIn(clientFor({ projects: twoProjects(), workspace }));
-    const stats = await openAllStats(person);
-    await stats.findByLabelText("Totals");
-    await pickProject(person, stats, /^Client$/);
-    const firstDay = localDay(new Date(pickableProjects[1]!.createdAt));
-    const today = localDay(new Date());
-
-    // Act
-    await person.click(stats.getByRole("button", { name: "Custom" }));
-
-    // Assert
-    expect(stats.getByLabelText("From")).toHaveValue(firstDay);
-    expect(stats.getByLabelText("To")).toHaveValue(today);
-    const lifetime = stats.getByRole("button", { name: "Project lifetime" });
-    expect(lifetime).toHaveAttribute("aria-pressed", "true");
-    await waitFor(() => expect(boundsOf(workspace.mock.calls.at(-1))).toEqual({ fromAt: midnight(firstDay), toExclusiveAt: midnight(today, 1) }));
-    expect(queryOf(workspace.mock.calls.at(-1)).get("scope")).toBe("p2");
-
-    // Act: the days move off the lifetime.
-    fireEvent.change(stats.getByLabelText("From"), { target: { value: today } });
-
-    // Assert
-    expect(lifetime).toHaveAttribute("aria-pressed", "false");
-
-    // Act
-    await person.click(lifetime);
-
-    // Assert
-    expect(stats.getByLabelText("From")).toHaveValue(firstDay);
-    expect(lifetime).toHaveAttribute("aria-pressed", "true");
-  });
-
-  it("cuts a lifetime longer than the reports read to the project's last 366 days, and says so", async () => {
-    // Arrange: Client began 2026-08-11, over a year before this day; the reports read at most 367 days.
-    vi.setSystemTime(new Date(2027, 8, 1, 15));
-    try {
-      const workspace = vi.fn().mockResolvedValue(workspaceReport);
-      const person = await signIn(clientFor({ projects: twoProjects(), workspace }));
-      const stats = await openAllStats(person);
-      await stats.findByLabelText("Totals");
-      await pickProject(person, stats, /^Client$/);
-
-      // Act
-      await person.click(stats.getByRole("button", { name: "Custom" }));
-
-      // Assert
-      expect(stats.getByLabelText("From")).toHaveValue("2026-09-01");
-      expect(stats.getByLabelText("To")).toHaveValue("2027-09-01");
-      await waitFor(() => expect(boundsOf(workspace.mock.calls.at(-1))).toEqual({ fromAt: midnight("2026-09-01"), toExclusiveAt: midnight("2027-09-01", 1) }));
-      expect(stats.getByText(/^Project's last 366 days · /)).toBeInTheDocument();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("leaves the days alone when Custom was already open before a project is picked", async () => {
-    // Arrange
-    const workspace = vi.fn().mockResolvedValue(workspaceReport);
-    const person = await signIn(clientFor({ projects: twoProjects(), workspace }));
-    const stats = await openAllStats(person);
-    await person.click(await stats.findByRole("button", { name: "Custom" }));
-    setDays(stats, days.from, days.to);
-
-    // Act
-    await pickProject(person, stats, /^Client$/);
-
-    // Assert: only a preset moving to Custom opens on the lifetime; the days the viewer chose stay.
-    expect(stats.getByLabelText("From")).toHaveValue(days.from);
-    await waitFor(() => expect(queryOf(workspace.mock.calls.at(-1)).get("scope")).toBe("p2"));
-    expect(boundsOf(workspace.mock.calls.at(-1))).toEqual(customBounds);
-  });
 });
 
 describe("the agents' cards on the one page", () => {

@@ -16,7 +16,8 @@ export default defineConfig({
   // bundle rather than the dev server: `vite dev` re-optimizes its dependency
   // graph on a cold start and reloads the page mid-navigation, which raced
   // these specs, and a preview server has no optimizer and no HMR to race.
-  // The bundle is also what actually ships.
+  // The bundle is also what actually ships. The desktop bundle is built beside
+  // it: screens.spec.ts serves apps/desktop/dist to a page with Tauri stubbed.
   //
   // A dedicated port: 5173 carries WSL and Docker proxies on this project's
   // machines and has failed runs that had nothing to do with the app. The base
@@ -25,7 +26,7 @@ export default defineConfig({
   // one. `reuseExistingServer` stays off in both directions: a preview server
   // left over from a previous run would be serving a previous build.
   webServer: {
-    command: "pnpm --filter @siqshift/web build && pnpm --filter @siqshift/web exec vite preview --port 5195 --strictPort",
+    command: "pnpm --filter @siqshift/web build && pnpm --filter @siqshift/desktop exec vite build && pnpm --filter @siqshift/web exec vite preview --port 5195 --strictPort",
     cwd: "../..",
     url: "http://localhost:5195/",
     reuseExistingServer: false,

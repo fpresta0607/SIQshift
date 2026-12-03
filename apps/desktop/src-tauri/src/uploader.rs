@@ -2443,7 +2443,6 @@ mod tests {
             tracker: crate::monitor::SessionTracker::new(),
             default_project: Some("p-default".to_string()),
             account_id: Some("u1".to_string()),
-            selected_project: None,
         }));
         {
             let mut state = lock(&shared);

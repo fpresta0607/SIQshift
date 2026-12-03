@@ -446,18 +446,16 @@ pub struct AgentShiftCursor {
 }
 
 /// What the agents reads are narrowed by, shared by the group heads and every
-/// drawer page so a drawer always asks under the bounds, person and project
-/// its head was read with. Bounds travel together or not at all, and none
-/// means all time; a `user_id` names one member and a `scope` one project.
-/// Each is sent only when present, so the team read keeps working against an
-/// API deployed before the parameter existed.
+/// drawer page so a drawer always asks under the bounds and person its head
+/// was read with. Bounds travel together or not at all, and none means all
+/// time; a `user_id` names one member. Each is sent only when present, so the
+/// team read keeps working against an API deployed before the parameter existed.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentShiftsQuery {
     pub from_at: Option<String>,
     pub to_exclusive_at: Option<String>,
     pub user_id: Option<String>,
-    pub scope: Option<String>,
 }
 
 impl AgentShiftsQuery {
@@ -468,9 +466,6 @@ impl AgentShiftsQuery {
         }
         if let Some(user_id) = &self.user_id {
             pairs.push(("userId", user_id));
-        }
-        if let Some(scope) = &self.scope {
-            pairs.push(("scope", scope));
         }
     }
 }
@@ -1148,22 +1143,17 @@ impl ApiClient {
     }
 
     /// The team view for a range. Bounds arrive together or not at all; none
-    /// means all time, exactly as `/reports/workspace` reads it. A `scope` (a
-    /// project id) narrows it to that project and is sent only when present.
+    /// means all time, exactly as `/reports/workspace` reads it.
     pub async fn workspace_report(
         &self,
         access_token: &str,
         from_at: Option<&str>,
         to_exclusive_at: Option<&str>,
-        scope: Option<&str>,
     ) -> ApiResult<WorkspaceReport> {
         let mut pairs: Vec<(&str, &str)> = Vec::new();
         if let (Some(from_at), Some(to_exclusive_at)) = (from_at, to_exclusive_at) {
             pairs.push(("fromAt", from_at));
             pairs.push(("toExclusiveAt", to_exclusive_at));
-        }
-        if let Some(scope) = scope {
-            pairs.push(("scope", scope));
         }
         self.get_json_query(access_token, "/reports/workspace", &pairs)
             .await
@@ -1184,7 +1174,7 @@ impl ApiClient {
 
     /// One page of one group's shifts, from the cursor the page before it
     /// returned. The `query` is the one the group heads were read with,
-    /// because a drawer that asked under a different range, person or project
+    /// because a drawer that asked under a different range or person
     /// would list shifts its own head never counted.
     pub async fn agent_shift_rows(
         &self,
@@ -1212,15 +1202,9 @@ impl ApiClient {
     }
 
     /// Who is running an agent right now, grouped by person. No bounds: the
-    /// live view reads now, and the desktop reads it for everyone. A `scope`
-    /// (a project id) narrows it to that project and is sent only when present.
-    pub async fn live_agent_sessions(
-        &self,
-        access_token: &str,
-        scope: Option<&str>,
-    ) -> ApiResult<LiveAgentSessions> {
-        let pairs: Vec<(&str, &str)> = scope.map(|scope| ("scope", scope)).into_iter().collect();
-        self.get_json_query(access_token, "/reports/agent-sessions/live", &pairs)
+    /// live view reads now, and the desktop reads it for everyone.
+    pub async fn live_agent_sessions(&self, access_token: &str) -> ApiResult<LiveAgentSessions> {
+        self.get_json(access_token, "/reports/agent-sessions/live")
             .await
     }
 
@@ -1621,7 +1605,6 @@ impl ApiClient {
         from_at: Option<&str>,
         to_exclusive_at: Option<&str>,
         user_id: Option<&str>,
-        scope: Option<&str>,
     ) -> ApiResult<MeStats> {
         let mut query: Vec<(&str, &str)> = Vec::new();
         if let (Some(from_at), Some(to_exclusive_at)) = (from_at, to_exclusive_at) {
@@ -1630,9 +1613,6 @@ impl ApiClient {
         }
         if let Some(user_id) = user_id {
             query.push(("userId", user_id));
-        }
-        if let Some(scope) = scope.filter(|scope| *scope != "all") {
-            query.push(("scope", scope));
         }
         let response = self
             .http
@@ -2379,7 +2359,6 @@ mod tests {
                 "token",
                 Some("2026-08-06T00:00:00.000Z"),
                 Some("2026-08-07T00:00:00.000Z"),
-                None,
             )
             .await
             .expect("the report reads");
@@ -2415,7 +2394,7 @@ mod tests {
         let (client, served) = scripted_stub(vec![WORKSPACE]).await;
 
         client
-            .workspace_report("token", None, None, None)
+            .workspace_report("token", None, None)
             .await
             .expect("the report reads");
 
@@ -2561,7 +2540,6 @@ mod tests {
                     from_at: Some("2026-08-06T00:00:00.000Z".to_string()),
                     to_exclusive_at: Some("2026-08-07T00:00:00.000Z".to_string()),
                     user_id: Some("user & 1".to_string()),
-                    scope: None,
                 },
             )
             .await
@@ -2581,7 +2559,6 @@ mod tests {
             "fromAt": "2026-08-06T00:00:00.000Z",
             "toExclusiveAt": "2026-08-07T00:00:00.000Z",
             "userId": "user-1",
-            "scope": "p-1",
         });
 
         // Act
@@ -2596,7 +2573,6 @@ mod tests {
                 from_at: Some("2026-08-06T00:00:00.000Z".to_string()),
                 to_exclusive_at: Some("2026-08-07T00:00:00.000Z".to_string()),
                 user_id: Some("user-1".to_string()),
-                scope: Some("p-1".to_string()),
             }
         );
         assert_eq!(team, AgentShiftsQuery::default());
@@ -2645,7 +2621,6 @@ mod tests {
                     from_at: Some("2026-08-06T00:00:00.000Z".to_string()),
                     to_exclusive_at: Some("2026-08-07T00:00:00.000Z".to_string()),
                     user_id: Some("user-1".to_string()),
-                    scope: None,
                 },
             )
             .await
@@ -2659,7 +2634,7 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn narrows_every_dashboard_read_to_a_project_with_its_id_on_the_wire() {
+    async fn sends_every_dashboard_read_with_the_range_and_person_and_no_project() {
         const WORKSPACE: StubAnswer = (
             "200 OK",
             "",
@@ -2673,14 +2648,13 @@ mod tests {
         let to_exclusive_at = Some("2026-08-07T00:00:00.000Z");
 
         client
-            .workspace_report("token", from_at, to_exclusive_at, Some("p & 1"))
+            .workspace_report("token", from_at, to_exclusive_at)
             .await
             .expect("the report reads");
         let query = AgentShiftsQuery {
             from_at: from_at.map(str::to_string),
             to_exclusive_at: to_exclusive_at.map(str::to_string),
             user_id: Some("user-1".to_string()),
-            scope: Some("p-1".to_string()),
         };
         client
             .agent_shifts("token", &query)
@@ -2691,37 +2665,32 @@ mod tests {
             .await
             .expect("the page reads");
         client
-            .live_agent_sessions("token", Some("p-1"))
+            .live_agent_sessions("token")
             .await
             .expect("the live read reads");
 
         let requests = served.await.expect("the stub finishes");
         let range =
             "fromAt=2026-08-06T00%3A00%3A00.000Z&toExclusiveAt=2026-08-07T00%3A00%3A00.000Z";
-        assert_eq!(
-            requests[0].0,
-            format!("GET /reports/workspace?{range}&scope=p+%26+1")
-        );
+        assert_eq!(requests[0].0, format!("GET /reports/workspace?{range}"));
         assert_eq!(
             requests[1].0,
-            format!("GET /reports/agent-shifts?{range}&userId=user-1&scope=p-1")
+            format!("GET /reports/agent-shifts?{range}&userId=user-1")
         );
         assert_eq!(
             requests[2].0,
-            format!(
-                "GET /reports/agent-shifts/rows?groupKey=siqshift&{range}&userId=user-1&scope=p-1"
-            )
+            format!("GET /reports/agent-shifts/rows?groupKey=siqshift&{range}&userId=user-1")
         );
-        assert_eq!(requests[3].0, "GET /reports/agent-sessions/live?scope=p-1");
+        assert_eq!(requests[3].0, "GET /reports/agent-sessions/live");
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn asks_who_is_running_with_no_query_when_no_project_is_picked() {
+    async fn asks_who_is_running_with_no_query() {
         const LIVE: StubAnswer = ("200 OK", "", r#"{"people": []}"#);
         let (client, served) = scripted_stub(vec![LIVE]).await;
 
         client
-            .live_agent_sessions("token", None)
+            .live_agent_sessions("token")
             .await
             .expect("the live read reads");
 
@@ -3114,7 +3083,7 @@ mod tests {
 
         // Act
         let error = client
-            .me_stats("access-jwt", None, None, None, None)
+            .me_stats("access-jwt", None, None, None)
             .await
             .expect_err("the stats read is refused");
 

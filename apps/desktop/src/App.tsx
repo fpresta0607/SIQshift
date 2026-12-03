@@ -61,11 +61,9 @@ import {
   DashboardFilter,
   DashboardView,
   TeamViewHead,
-  customRangeName,
   dayBounds,
   localDay,
   personTokensOf,
-  reportedAppearance,
   type BoardSort,
   type DashboardDays,
 } from "@siqshift/shared/dashboard-view";
@@ -243,9 +241,6 @@ export const App = ({ bridge = defaultBridge }: AppProps) => {
   /// app forgets them, as it forgets whom the board had picked.
   const [isCustomRange, setCustomRange] = useState(false);
   const [customDays, setCustomDays] = useState<DashboardDays>(lastWeek);
-  /// The project the dashboard filter has picked: "all", or a project id. Local to the
-  /// overlay - the main screen's filing bar answers a different question.
-  const [boardScope, setBoardScope] = useState("all");
   /// The person the dashboard answers for, picked on its People board.
   /// Undefined is the whole team.
   const [boardMember, setBoardMember] = useState<{ id: string; name: string } | undefined>();
@@ -273,7 +268,6 @@ export const App = ({ bridge = defaultBridge }: AppProps) => {
   const [deletingProject, setDeletingProject] = useState<{ id: string; name: string; usage: ProjectUsage } | undefined>();
   const [deleteReassignTo, setDeleteReassignTo] = useState("");
   const [projectBusy, setProjectBusy] = useState(false);
-  const [projectPickerOpen, setProjectPickerOpen] = useState(false);
   const [appIcons, setAppIcons] = useState<Record<string, string | null>>({});
   const [quota, setQuota] = useState<QuotaSnapshot | undefined>();
   const [statsTick, setStatsTick] = useState(0);
@@ -340,7 +334,6 @@ export const App = ({ bridge = defaultBridge }: AppProps) => {
     setStatsError(undefined);
     setBoardMember(undefined);
     setCustomRange(false);
-    setBoardScope("all");
     setBoardStats(undefined);
     setBoardStatsError(undefined);
     setWorkspace(undefined);
@@ -456,13 +449,6 @@ export const App = ({ bridge = defaultBridge }: AppProps) => {
 
   const signedIn = account?.kind === "ready" ? account : undefined;
 
-  // A project filter narrows nothing in a workspace of one project, so it is
-  // drawn only when there is a choice to make, and the All stats page reads
-  // All projects otherwise. `boardScope` is left as picked: the filter's own
-  // project returns when a second project does.
-  const isProjectFilterShown = (signedIn?.projects.length ?? 0) > 1;
-  const statsScope = isProjectFilterShown ? boardScope : "all";
-
   // The elapsed reading on the recording card ticks like a clock.
   useEffect(() => {
     if (monitorStatus?.currentSession == null) return undefined;
@@ -548,12 +534,11 @@ export const App = ({ bridge = defaultBridge }: AppProps) => {
   // their own bounds and never take the main screen's live day.
   const overlayBounds = isCustomRange ? dayBounds(customDays) : rangeBounds(boardRange);
   const boardRangeKey = isCustomRange ? `${customDays.from}..${customDays.to}` : boardRange;
-  const scopeParam = statsScope === "all" ? undefined : statsScope;
-  const isLiveDayRange = !isCustomRange && boardRange === "today" && statsScope === "all";
+  const isLiveDayRange = !isCustomRange && boardRange === "today";
   const lastBoardKey = useRef<string | undefined>(undefined);
   useEffect(() => {
     if (signedIn === undefined || !allStatsOpen) return undefined;
-    const boardKey = `${boardRangeKey}|${statsScope}|${subjectId ?? ""}`;
+    const boardKey = `${boardRangeKey}|${subjectId ?? ""}`;
     // Blanked means who or what changed: there is no last-good reading to
     // keep, so a failure surfaces immediately rather than after three.
     const blanked = lastBoardKey.current !== boardKey;
@@ -572,7 +557,6 @@ export const App = ({ bridge = defaultBridge }: AppProps) => {
       bounds?.fromAt,
       bounds?.toExclusiveAt,
       subjectId,
-      scopeParam,
     ).then(
       (result) => {
         if (active && isCurrent(service, generation)) {
@@ -593,15 +577,14 @@ export const App = ({ bridge = defaultBridge }: AppProps) => {
     // `boardStats` is read only to tell "nothing to show" from "stale";
     // re-running on its change would refetch after every success.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bridge, allStatsOpen, boardRangeKey, statsScope, subjectId, signedIn?.user.id, statsTick]);
+  }, [bridge, allStatsOpen, boardRangeKey, subjectId, signedIn?.user.id, statsTick]);
 
-  // The team view follows the overlay's range and project too: hours beside a
-  // name and the breakdown under it must answer for the same days. All time
-  // sends no bounds.
+  // The team view follows the overlay's range too: hours beside a name and the
+  // breakdown under it must answer for the same days. All time sends no bounds.
   const lastWorkspaceKey = useRef<string | undefined>(undefined);
   useEffect(() => {
     if (signedIn === undefined || !allStatsOpen) return undefined;
-    const workspaceKey = `${boardRangeKey}|${statsScope}`;
+    const workspaceKey = boardRangeKey;
     const blanked = lastWorkspaceKey.current !== workspaceKey;
     if (blanked) {
       lastWorkspaceKey.current = workspaceKey;
@@ -613,7 +596,7 @@ export const App = ({ bridge = defaultBridge }: AppProps) => {
     const service = bridge;
     const generation = bridgeGeneration.current;
     const bounds = overlayBounds;
-    void service.workspaceReport(bounds?.fromAt, bounds?.toExclusiveAt, scopeParam).then(
+    void service.workspaceReport(bounds?.fromAt, bounds?.toExclusiveAt).then(
       (result) => {
         if (active && isCurrent(service, generation)) {
           workspaceFailures.current = 0;
@@ -634,7 +617,7 @@ export const App = ({ bridge = defaultBridge }: AppProps) => {
     // `workspace` is read only to tell "nothing to show" from "stale";
     // re-running on its change would refetch after every success.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bridge, allStatsOpen, boardRangeKey, statsScope, signedIn?.user.id, statsTick]);
+  }, [bridge, allStatsOpen, boardRangeKey, signedIn?.user.id, statsTick]);
 
   // The agents' read - tokens, the token chart, the agents and the repos - for
   // the person picked (the team when nobody is) over the overlay's own range.
@@ -644,7 +627,7 @@ export const App = ({ bridge = defaultBridge }: AppProps) => {
   const lastAgentsKey = useRef<string | undefined>(undefined);
   useEffect(() => {
     if (signedIn === undefined || !allStatsOpen) return undefined;
-    const tokensKey = `${boardRangeKey}|${statsScope}`;
+    const tokensKey = boardRangeKey;
     const agentsKey = `${tokensKey}|${boardMember?.id ?? ""}`;
     const blanked = lastAgentsKey.current !== agentsKey;
     if (blanked) {
@@ -661,7 +644,6 @@ export const App = ({ bridge = defaultBridge }: AppProps) => {
       bounds?.fromAt,
       bounds?.toExclusiveAt,
       boardMember?.id,
-      scopeParam,
     ).then(
       (result) => {
         if (active && isCurrent(service, generation)) {
@@ -683,7 +665,7 @@ export const App = ({ bridge = defaultBridge }: AppProps) => {
     // `agentShifts` is read only to tell "nothing to show" from "stale";
     // re-running on its change would refetch after every success.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bridge, allStatsOpen, boardRangeKey, statsScope, boardMember?.id, signedIn?.user.id, statsTick]);
+  }, [bridge, allStatsOpen, boardRangeKey, boardMember?.id, signedIn?.user.id, statsTick]);
 
   // The live view reads "now", not the range: who is running an agent at this
   // instant. It rides the same minute tick the other polls do, because a live
@@ -692,20 +674,12 @@ export const App = ({ bridge = defaultBridge }: AppProps) => {
   // a second read. Like every background poll, a
   // failed read keeps the last-good list; the failure line waits for three in
   // a row, and only shows when there is nothing good to keep showing.
-  const lastLiveScope = useRef<string | undefined>(undefined);
   useEffect(() => {
     if (signedIn === undefined || !allStatsOpen) return undefined;
-    // Another project's sessions are not this one's last-good list.
-    if (lastLiveScope.current !== statsScope) {
-      lastLiveScope.current = statsScope;
-      liveSessionsFailures.current = 0;
-      setLiveSessions(undefined);
-      setLiveSessionsError(undefined);
-    }
     let active = true;
     const service = bridge;
     const generation = bridgeGeneration.current;
-    void service.liveAgentSessions(scopeParam).then(
+    void service.liveAgentSessions().then(
       (result) => {
         if (active && isCurrent(service, generation)) {
           liveSessionsFailures.current = 0;
@@ -727,23 +701,23 @@ export const App = ({ bridge = defaultBridge }: AppProps) => {
     // `liveSessions` is read only to tell "nothing to show" from "stale";
     // re-running on its change would refetch after every success.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bridge, allStatsOpen, statsScope, signedIn?.user.id, statsTick]);
+  }, [bridge, allStatsOpen, signedIn?.user.id, statsTick]);
 
   // One page of one group's shifts, asked for when a drawer opens. Its
-  // identity tracks the bridge, the range, the project and the person picked
+  // identity tracks the bridge, the range and the person picked
   // and nothing else - deliberately not `statsTick`, since a drawer that threw
   // its rows away every minute would undo the whole point of keeping them off
   // the group heads. All three are the ones the heads were read with.
   const loadShiftRows = useCallback(
     async (groupKey: string, after: ShiftCursor | null): Promise<ShiftPage> => {
       const bounds = overlayBounds;
-      const result = await bridge.agentShiftRows(groupKey, after, bounds?.fromAt, bounds?.toExclusiveAt, boardMember?.id, scopeParam);
+      const result = await bridge.agentShiftRows(groupKey, after, bounds?.fromAt, bounds?.toExclusiveAt, boardMember?.id);
       return { shifts: result.shifts, nextCursor: result.nextCursor };
     },
     // `overlayBounds` is rebuilt each render; the key it is built from is the
     // identity.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [bridge, boardRangeKey, statsScope, boardMember?.id],
+    [bridge, boardRangeKey, boardMember?.id],
   );
 
   // Agent plan quota, read from this machine. Advisory and never on the
@@ -1088,22 +1062,6 @@ export const App = ({ bridge = defaultBridge }: AppProps) => {
     }
   };
 
-  const selectProject = async (projectId: string): Promise<void> => {
-    const service = bridge;
-    const generation = bridgeGeneration.current;
-    setAccountError(undefined);
-    try {
-      const status = await service.sessionSelectProject(projectId === "" ? null : projectId);
-      if (isCurrent(service, generation)) {
-        applyStatus(status);
-        // Choosing collapses the picker back to the one-line reading.
-        setProjectPickerOpen(false);
-      }
-    } catch (error: unknown) {
-      if (isCurrent(service, generation)) setAccountError(bridgeError(error).message);
-    }
-  };
-
   /// Opens the New project box with the member's unclaimed repositories. The
   /// list is a suggestion: an API that cannot answer it leaves the plain box.
   const openNewProject = (): void => {
@@ -1130,10 +1088,8 @@ export const App = ({ bridge = defaultBridge }: AppProps) => {
     if (repository !== null) setNewProjectName(repository.name.slice(0, 80));
   };
 
-  /// Creates a project and pins recording to it, which is the only reason to
-  /// make a plain one from this screen. A project made from a repository is
-  /// not pinned: its folder link files that repository's agent time, and a
-  /// pin would file every other hour there too.
+  /// Creates a project. One made from a repository takes that repository's
+  /// agent time through its folder link; time is never pinned to a project.
   const createProject = async (event: React.FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault();
     const trimmed = newProjectName.trim();
@@ -1144,13 +1100,12 @@ export const App = ({ bridge = defaultBridge }: AppProps) => {
     setNewProjectBusy(true);
     setNewProjectError(undefined);
     try {
-      const created = await service.projectCreate(repository === null ? { name: trimmed } : { name: trimmed, repoKey: repository.repoKey });
+      await service.projectCreate(repository === null ? { name: trimmed } : { name: trimmed, repoKey: repository.repoKey });
       // The snapshot rereads the folder links, so the new one files work at once.
       const snapshot = await service.bootstrap();
       if (!isCurrent(service, generation)) return;
       setAccount(snapshot);
       closeNewProject();
-      if (repository === null) await selectProject(created.id);
     } catch (error: unknown) {
       if (isCurrent(service, generation)) setNewProjectError(bridgeError(error).message);
     } finally {
@@ -1480,23 +1435,14 @@ export const App = ({ bridge = defaultBridge }: AppProps) => {
   const state = recordingState(monitorStatus);
   const current = monitorStatus?.currentSession ?? null;
   const currentProject = current ? ready.projects.find((item) => item.id === current.projectId) : undefined;
-  const pinnedProject = monitorStatus?.selectedProjectId ?? ready.selectedProjectId ?? "";
-  const pinnedProjectName = pinnedProject === ""
-    ? undefined
-    : ready.projects.find((item) => item.id === pinnedProject)?.name ?? "Unknown project";
-  // With nothing pinned, the header still names where time is landing right
-  // now rather than leaving the question open. "Work it out for me" files time
-  // nothing else claimed under the default project, so the header names it.
+  // The header names where time is landing right now rather than leaving the
+  // question open: the open session's project, which is the default project
+  // whenever nothing else claims the time.
   const liveProjectName = currentProject?.name;
   // The dot beside the project name wears that project's color - the same
   // color its row wears below - so the two never disagree.
-  const headerProjectColor = (pinnedProject === ""
-    ? currentProject?.color
-    : ready.projects.find((item) => item.id === pinnedProject)?.color) ?? null;
+  const headerProjectColor = currentProject?.color ?? null;
   const defaultProject = ready.projects.find((item) => item.id === ready.defaultProjectId);
-  // The account's projects as the team view's tiles fall back to them, for a
-  // project the workspace report does not list yet.
-  const listedProjects = ready.projects.map((item) => ({ ...item, isDefault: item.id === ready.defaultProjectId }));
   const backlog = monitorStatus === undefined
     ? 0
     : monitorStatus.segmentBacklog + monitorStatus.agentBacklog + monitorStatus.sessionBacklog;
@@ -1614,7 +1560,6 @@ export const App = ({ bridge = defaultBridge }: AppProps) => {
   const boardError = showingLiveDay ? statsError : boardStatsError;
   const boardMeasurement = showingLiveDay ? stats : boardStats;
   const boardAppRows = buildAppRows(showingLiveDay ? liveApps : boardStats?.apps ?? []);
-  const appearanceOf = (projectId: string) => reportedAppearance(workspace?.projects ?? [], listedProjects, projectId);
   const subjectEntry = workspace?.members.find((member) => member.user.id === subjectId);
   const subject = subjectId === undefined
     ? undefined
@@ -1642,15 +1587,7 @@ export const App = ({ bridge = defaultBridge }: AppProps) => {
           hourly: boardMeasurement.hourly,
           appRows: boardAppRows,
         };
-  const filterProjects = ready.projects.map((item) => ({
-    id: item.id,
-    name: item.name,
-    appearance: appearanceOf(item.id),
-    firstDay: localDay(new Date(item.createdAt)),
-  }));
-  const boardRangeLabel = isCustomRange
-    ? customRangeName(customDays, filterProjects.find((item) => item.id === statsScope)?.firstDay)
-    : RANGE_LABEL[boardRange];
+  const boardRangeLabel = isCustomRange ? "Custom" : RANGE_LABEL[boardRange];
   const boardSubtitle = overlayBounds === undefined
     ? boardRangeLabel
     : `${boardRangeLabel} · ${formatRangeDays(overlayBounds.fromAt, overlayBounds.toExclusiveAt)}`;
@@ -1670,8 +1607,7 @@ export const App = ({ bridge = defaultBridge }: AppProps) => {
         {accountError && !settingsOpen && <p className="form-error" role="alert">{accountError}</p>}
 
         {/* Where the time is filing, named in words rather than hidden behind
-            an icon: the workspace, then the project, then a plain link to
-            change it. */}
+            an icon: the workspace, then the project. */}
         <div className="filing-header">
           <p className="filing-where" data-testid="filing-where">
             {overview && <span className="filing-org">{overview.organization.name}</span>}
@@ -1682,19 +1618,10 @@ export const App = ({ bridge = defaultBridge }: AppProps) => {
                 title={MONITOR_LINE[state]}
                 style={headerProjectColor === null ? undefined : { background: headerProjectColor }}
               />
-              {pinnedProjectName ?? liveProjectName ?? "Picked automatically"}
+              {liveProjectName ?? "Picked automatically"}
             </span>
             <span className="visually-hidden">{MONITOR_LINE[state]}</span>
           </p>
-          <button
-            className="filing-change"
-            type="button"
-            data-testid="filing-change"
-            aria-expanded={projectPickerOpen}
-            onClick={() => setProjectPickerOpen((open) => !open)}
-          >
-            {projectPickerOpen ? "Done" : "Change"}
-          </button>
         </div>
 
         {/* The clock and nothing else: a label, the stretch being written now,
@@ -1711,57 +1638,6 @@ export const App = ({ bridge = defaultBridge }: AppProps) => {
             {formatDuration(todayTotalSeconds)}
           </output>
           {current === null && <p className="subtle hero-note">{IDLE_BLURB[state]}</p>}
-          {projectPickerOpen && (
-            <div className="filing-picker">
-              {/* One project at a time, so this is a radio group wearing a
-                  tick rather than a row of checkboxes that could imply two. */}
-              <div className="project-picker" role="radiogroup" aria-label="File my time under" data-testid="project-picker">
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={pinnedProject === ""}
-                  className="project-choice"
-                  onClick={() => void selectProject("")}
-                >
-                  <span className="project-tick" aria-hidden="true">{pinnedProject === "" ? "✓" : ""}</span>
-                  {defaultProject ? `Work it out for me (${defaultProject.name})` : "Work it out for me"}
-                </button>
-                {/* The default project is the choice above, so it is not listed twice. */}
-                {ready.projects.filter((item) => item.id !== ready.defaultProjectId).map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={pinnedProject === item.id}
-                    className="project-choice"
-                    onClick={() => void selectProject(item.id)}
-                  >
-                    <span className="project-tick" aria-hidden="true">{pinnedProject === item.id ? "✓" : ""}</span>
-                    {item.name}
-                  </button>
-                ))}
-              </div>
-              {newProjectOpen ? (
-                <form className="new-project-form" onSubmit={createProject}>
-                  <label>New project name<input value={newProjectName} onChange={(event) => setNewProjectName(event.target.value)} maxLength={80} placeholder="e.g. Client work" autoComplete="off" required /></label>
-                  <RepositoryPicker
-                    repositories={newProjectRepositories}
-                    query={newProjectName}
-                    picked={newProjectRepository}
-                    isBusy={newProjectBusy}
-                    onPick={pickRepository}
-                  />
-                  {newProjectError && <p className="form-error" role="alert">{newProjectError}</p>}
-                  <div className="new-project-actions">
-                    <button className="signal-button" type="submit" disabled={newProjectBusy || newProjectName.trim() === ""}>{newProjectBusy ? "Creating…" : "Create project"}</button>
-                    <button className="outline-button" type="button" disabled={newProjectBusy} onClick={closeNewProject}>Cancel</button>
-                  </div>
-                </form>
-              ) : (
-                <button className="new-project-trigger" type="button" onClick={openNewProject}>New project…</button>
-              )}
-            </div>
-          )}
         </section>
 
         <PermissionsCard {...permissionProps} error={permissionError} />
@@ -1885,9 +1761,6 @@ export const App = ({ bridge = defaultBridge }: AppProps) => {
                 }}
                 days={customDays}
                 onDays={setCustomDays}
-                projects={isProjectFilterShown ? filterProjects : undefined}
-                project={statsScope}
-                onProject={setBoardScope}
               />
               <button className="tv-close" type="button" aria-label="Close all stats" onClick={() => setAllStatsOpen(false)}>✕</button>
             </TeamViewHead>
@@ -1921,7 +1794,7 @@ export const App = ({ bridge = defaultBridge }: AppProps) => {
                   picture: pictureOf(member.user.id === ready.user.id ? ready.user : member.user),
                   activeSeconds: member.activeSeconds,
                   agentSeconds: member.agentSeconds,
-                  tokens: personTokensOf(boardTokens?.key === `${boardRangeKey}|${statsScope}` ? boardTokens.agents : undefined, member.user.id),
+                  tokens: personTokensOf(boardTokens?.key === boardRangeKey ? boardTokens.agents : undefined, member.user.id),
                   isSelf: member.user.id === ready.user.id,
                 }))}
                 boardSort={boardSort}
@@ -2091,66 +1964,87 @@ export const App = ({ bridge = defaultBridge }: AppProps) => {
                       }}
                     />
                   ) : deletingProject === undefined ? (
-                    <ul className="manage-list" data-testid="project-manage-list">
-                      {ready.projects.map((item) => (
-                        <li key={item.id} className="manage-row">
-                          {renamingProjectId === item.id ? (
-                            <form
-                              className="manage-rename"
-                              onSubmit={(event) => {
-                                event.preventDefault();
-                                const trimmed = renameDraft.trim();
-                                if (trimmed === "") return;
-                                void manageProject(async (service) => {
-                                  await service.projectUpdate(item.id, { name: trimmed });
-                                  setRenamingProjectId(undefined);
-                                });
-                              }}
-                            >
-                              <label>
-                                <span className="visually-hidden">New name for {item.name}</span>
-                                <input value={renameDraft} onChange={(event) => setRenameDraft(event.target.value)} maxLength={80} required />
-                              </label>
-                              <button type="submit" disabled={projectBusy}>Save</button>
-                              <button type="button" onClick={() => setRenamingProjectId(undefined)}>Cancel</button>
-                            </form>
-                          ) : (
-                            <>
-                              <span className="manage-name">
-                                <ProjectIconTile appearance={projectAppearance({ ...item, isDefault: item.id === ready.defaultProjectId })} />
-                                {item.name}
-                                {item.id === ready.defaultProjectId && <span className="you-tag"> default</span>}
-                              </span>
-                              <span className="manage-actions">
-                                <button type="button" disabled={projectBusy} onClick={() => setPickingProject(item)}>Change icon</button>
-                                <button type="button" disabled={projectBusy} onClick={() => { setRenamingProjectId(item.id); setRenameDraft(item.name); }}>Rename</button>
-                                {item.id !== ready.defaultProjectId && (
-                                  <button
-                                    type="button"
-                                    disabled={projectBusy}
-                                    onClick={() => {
-                                      void manageProject(async (service) => {
-                                        const usage = await service.projectUsage(item.id);
-                                        // An empty project has nothing to guard:
-                                        // it goes on the click.
-                                        if (usage.sessionCount === 0 && usage.agentSessionCount === 0) {
-                                          await service.projectDelete(item.id, null);
-                                          return;
-                                        }
-                                        setDeletingProject({ id: item.id, name: item.name, usage });
-                                        setDeleteReassignTo("");
-                                      });
-                                    }}
-                                  >
-                                    Delete
-                                  </button>
-                                )}
-                              </span>
-                            </>
-                          )}
-                        </li>
-                      ))}
-                    </ul>
+                    <>
+                      <ul className="manage-list" data-testid="project-manage-list">
+                        {ready.projects.map((item) => (
+                          <li key={item.id} className="manage-row">
+                            {renamingProjectId === item.id ? (
+                              <form
+                                className="manage-rename"
+                                onSubmit={(event) => {
+                                  event.preventDefault();
+                                  const trimmed = renameDraft.trim();
+                                  if (trimmed === "") return;
+                                  void manageProject(async (service) => {
+                                    await service.projectUpdate(item.id, { name: trimmed });
+                                    setRenamingProjectId(undefined);
+                                  });
+                                }}
+                              >
+                                <label>
+                                  <span className="visually-hidden">New name for {item.name}</span>
+                                  <input value={renameDraft} onChange={(event) => setRenameDraft(event.target.value)} maxLength={80} required />
+                                </label>
+                                <button type="submit" disabled={projectBusy}>Save</button>
+                                <button type="button" onClick={() => setRenamingProjectId(undefined)}>Cancel</button>
+                              </form>
+                            ) : (
+                              <>
+                                <span className="manage-name">
+                                  <ProjectIconTile appearance={projectAppearance({ ...item, isDefault: item.id === ready.defaultProjectId })} />
+                                  {item.name}
+                                  {item.id === ready.defaultProjectId && <span className="you-tag"> default</span>}
+                                </span>
+                                <span className="manage-actions">
+                                  <button type="button" disabled={projectBusy} onClick={() => setPickingProject(item)}>Change icon</button>
+                                  <button type="button" disabled={projectBusy} onClick={() => { setRenamingProjectId(item.id); setRenameDraft(item.name); }}>Rename</button>
+                                  {item.id !== ready.defaultProjectId && (
+                                    <button
+                                      type="button"
+                                      disabled={projectBusy}
+                                      onClick={() => {
+                                        void manageProject(async (service) => {
+                                          const usage = await service.projectUsage(item.id);
+                                          // An empty project has nothing to guard:
+                                          // it goes on the click.
+                                          if (usage.sessionCount === 0 && usage.agentSessionCount === 0) {
+                                            await service.projectDelete(item.id, null);
+                                            return;
+                                          }
+                                          setDeletingProject({ id: item.id, name: item.name, usage });
+                                          setDeleteReassignTo("");
+                                        });
+                                      }}
+                                    >
+                                      Delete
+                                    </button>
+                                  )}
+                                </span>
+                              </>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                      {newProjectOpen ? (
+                        <form className="new-project-form" onSubmit={createProject}>
+                          <label>New project name<input value={newProjectName} onChange={(event) => setNewProjectName(event.target.value)} maxLength={80} placeholder="e.g. Client work" autoComplete="off" required /></label>
+                          <RepositoryPicker
+                            repositories={newProjectRepositories}
+                            query={newProjectName}
+                            picked={newProjectRepository}
+                            isBusy={newProjectBusy}
+                            onPick={pickRepository}
+                          />
+                          {newProjectError && <p className="form-error" role="alert">{newProjectError}</p>}
+                          <div className="new-project-actions">
+                            <button className="signal-button" type="submit" disabled={newProjectBusy || newProjectName.trim() === ""}>{newProjectBusy ? "Creating…" : "Create project"}</button>
+                            <button className="outline-button" type="button" disabled={newProjectBusy} onClick={closeNewProject}>Cancel</button>
+                          </div>
+                        </form>
+                      ) : (
+                        <button className="new-project-trigger" type="button" onClick={openNewProject}>New project…</button>
+                      )}
+                    </>
                   ) : (
                     <div className="manage-delete" data-testid="project-delete-confirm">
                       <p className="subtle">

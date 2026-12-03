@@ -35,7 +35,8 @@ follows it; the board stays the team's because it is the picker, and a workspace
 board and answers for its one member.
 It shows three totals - tokens, active time and agent time - and each time total carries one plain note saying what it counts.
 Recorded session time is not on it in any form: no total, no note under a person's totals, no Projects card and no Quiet time row in the apps card.
-The page reads All projects: the project filter in its head is drawn only when the workspace has two or more projects, and the board names no project beside a person.
+The page reads every project and has no project filter, and the board names no project beside a person.
+Time is always worked out, with the default project (`General`) holding what nothing claims, so neither app's main screen nor All stats asks for or filters by a project (issue 220): do not bring back a picker, a pin or a project filter.
 The board's tokens cell states in and out on two lines with no total line, while ranking by tokens and the cell's bar still follow the total.
 Do not bring back a tab, a count tile that restates how many
 rows a card holds, or a second chart: issue 161 removed each as a repeat. The agents' cards read
@@ -73,15 +74,14 @@ label-less group last, and within a drawer the project-tied shifts read above th
 the drawer cursor therefore carries `projectTied` beside its `startedAt`/`id` pair, and a cursor
 sent without it reads as untied.
 
-**The web page is the desktop app's screen, not a second design.** It opens on the same filing
-header, clock card and Today card, and files the dashboard and the session history behind the
+**The web page is the desktop app's screen, not a second design.** It opens on the same clock card
+and Today card, and files the dashboard and the session history behind the
 same **All stats** button; projects, the invite code and signing out
 live in a settings panel with the desktop's groups. Three things the desktop draws have no
 synced data behind them and so are absent rather than faked on the web: the plan quota dial
 (`quota.rs` shells out to the local CLI and uploads nothing), this machine's live recording
 state and open stretch, and the OS icon for a plain app. What the web *can* say from
-`GET /me/stats` it says in the desktop's own components. The web's filing header picks the
-project the page is *read* for, because a browser records nothing to file.
+`GET /me/stats` it says in the desktop's own components.
 
 A codebase reaches every member as a **label** - the last segment of a repo root or working
 directory (`repoLabel`), when that segment names a codebase - while the path itself stays under the

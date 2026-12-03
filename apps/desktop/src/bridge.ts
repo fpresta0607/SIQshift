@@ -120,7 +120,6 @@ export type MonitorStatus = {
   /// Every agent session running right now - one per terminal or window, each
   /// with the project its working directory resolved to.
   agentSessions: readonly AgentSessionRow[];
-  selectedProjectId: string | null;
 };
 
 /// One agent session running right now. Several run side by side, so each is
@@ -485,8 +484,6 @@ export interface TimerBridge {
   /// Whether this copy's update attempts have failed too many times in a row
   /// for it to update itself.
   updateIsFailing(): Promise<boolean>;
-  /// Pins recording to one project, or clears the pin with `null`.
-  sessionSelectProject(projectId: string | null): Promise<MonitorStatus>;
   hookRegister(source: string): Promise<HookRegisterResult>;
   monitorSetEnabled(enabled: boolean): Promise<MonitorSettings>;
   settingsGet(): Promise<MonitorSettings>;
@@ -495,11 +492,10 @@ export interface TimerBridge {
   /// UTC one that rolls over mid-afternoon. Both absent asks for all time.
   /// `userId` names a teammate, which is how the leaderboard opens one
   /// member's breakdown; absent means the caller.
-  meStats(fromAt?: string, toExclusiveAt?: string, userId?: string, scope?: string): Promise<MeStats>;
+  meStats(fromAt?: string, toExclusiveAt?: string, userId?: string): Promise<MeStats>;
   /// The team view All stats opens on, over instant bounds. Both absent asks
-  /// for all time. A `scope` (a project id) narrows it to that project; absent
-  /// is every project.
-  workspaceReport(fromAt?: string, toExclusiveAt?: string, scope?: string): Promise<WorkspaceReport>;
+  /// for all time.
+  workspaceReport(fromAt?: string, toExclusiveAt?: string): Promise<WorkspaceReport>;
   /// Puts up the signed-in member's own picture, already drawn small, and
   /// resolves to their account under its new version.
   pictureUpload(bytes: Uint8Array): Promise<TimerUser>;
@@ -508,14 +504,12 @@ export interface TimerBridge {
   memberPicture(userId: string, version: string): Promise<Uint8Array>;
   /// Every shift in the range grouped by the codebase it worked, for the
   /// dashboard's agents cards - the group heads alone. Both bounds absent asks
-  /// for all time; a `userId` narrows it to that member, and absent is the team;
-  /// a `scope` (a project id) narrows it to that project.
-  agentShifts(fromAt?: string, toExclusiveAt?: string, userId?: string, scope?: string): Promise<AgentShifts>;
+  /// for all time; a `userId` narrows it to that member, and absent is the team.
+  agentShifts(fromAt?: string, toExclusiveAt?: string, userId?: string): Promise<AgentShifts>;
   /// Who is running an agent right now, grouped by person. No range: the live
-  /// view reads now, and the desktop reads it for everyone. A `scope` (a
-  /// project id) narrows it to that project.
-  liveAgentSessions(scope?: string): Promise<LiveAgentSessions>;
-  /// One page of one group's shifts. The bounds, the `userId` and the `scope`
+  /// view reads now, and the desktop reads it for everyone.
+  liveAgentSessions(): Promise<LiveAgentSessions>;
+  /// One page of one group's shifts. The bounds and the `userId`
   /// must be the ones the heads were read with, or the drawer lists shifts its
   /// own head never counted.
   agentShiftRows(
@@ -524,7 +518,6 @@ export interface TimerBridge {
     fromAt?: string,
     toExclusiveAt?: string,
     userId?: string,
-    scope?: string,
   ): Promise<AgentShiftRows>;
   projectCreate(input: ProjectCreateInput): Promise<TimerProject>;
   /// The member's own repositories no folder link claims yet, for the New project box.
@@ -645,7 +638,6 @@ export const decodeAccountSnapshot = (value: unknown): AccountSnapshot => {
     user: decodeUser(candidate.user),
     projects: (projects as unknown[]).map(decodeProject),
     defaultProjectId: uuidOrNull(candidate.defaultProjectId),
-    selectedProjectId: uuidOrNull(candidate.selectedProjectId),
   };
 };
 
@@ -839,7 +831,6 @@ export const decodeMonitorStatus = (value: unknown): MonitorStatus => {
         since: timestamp(session.since),
       };
     }),
-    selectedProjectId: uuidOrNull(candidate.selectedProjectId),
   };
 };
 
@@ -1264,26 +1255,25 @@ export const defaultBridge: TimerBridge = {
   openPasswordReset: () => invokeDecoded("open_password_reset", decodeVoid),
   appIsTranslocated: () => invokeDecoded("app_is_translocated", boolean),
   updateIsFailing: () => invokeDecoded("update_is_failing", boolean),
-  sessionSelectProject: (projectId) => invokeDecoded("session_select_project", decodeMonitorStatus, { projectId }),
   hookRegister: (source) => invokeDecoded("hook_register", decodeHookRegisterResult, { source }),
   monitorSetEnabled: (enabled) => invokeDecoded("monitor_set_enabled", decodeMonitorSettings, { enabled }),
   settingsGet: () => invokeDecoded("settings_get", decodeMonitorSettings),
   settingsUpdate: (input) => invokeDecoded("settings_update", decodeMonitorSettings, { input }),
-  meStats: (fromAt, toExclusiveAt, userId, scope) => invokeDecoded("me_stats", decodeMeStats, { fromAt, toExclusiveAt, userId, scope }),
-  workspaceReport: (fromAt, toExclusiveAt, scope) => invokeDecoded("workspace_report", decodeWorkspaceReport, { fromAt, toExclusiveAt, scope }),
+  meStats: (fromAt, toExclusiveAt, userId) => invokeDecoded("me_stats", decodeMeStats, { fromAt, toExclusiveAt, userId }),
+  workspaceReport: (fromAt, toExclusiveAt) => invokeDecoded("workspace_report", decodeWorkspaceReport, { fromAt, toExclusiveAt }),
   pictureUpload: (bytes) => invokeDecoded("picture_upload", decodeUser, { bytes: Array.from(bytes) }),
   pictureRemove: () => invokeDecoded("picture_remove", decodeUser),
   memberPicture: (userId, version) => invokeDecoded("member_picture", decodeBytes, { userId, version }),
-  agentShifts: (fromAt, toExclusiveAt, userId, scope) =>
-    invokeDecoded("agent_shifts", decodeAgentShifts, { query: { fromAt, toExclusiveAt, userId, scope } }),
-  liveAgentSessions: (scope) => invokeDecoded("agent_live_sessions", decodeLiveAgentSessions, { scope }),
-  agentShiftRows: (groupKey, after, fromAt, toExclusiveAt, userId, scope) =>
+  agentShifts: (fromAt, toExclusiveAt, userId) =>
+    invokeDecoded("agent_shifts", decodeAgentShifts, { query: { fromAt, toExclusiveAt, userId } }),
+  liveAgentSessions: () => invokeDecoded("agent_live_sessions", decodeLiveAgentSessions),
+  agentShiftRows: (groupKey, after, fromAt, toExclusiveAt, userId) =>
     invokeDecoded("agent_shift_rows", decodeAgentShiftRows, {
       groupKey,
       afterStartedAt: after?.startedAt,
       afterId: after?.id,
       projectTied: after?.projectTied,
-      query: { fromAt, toExclusiveAt, userId, scope },
+      query: { fromAt, toExclusiveAt, userId },
     }),
   projectCreate: (input) => invokeDecoded("project_create", decodeProject, { input }),
   projectRepositories: () => invokeDecoded("project_repositories", decodeRepositoryChoices),

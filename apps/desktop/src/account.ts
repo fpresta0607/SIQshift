@@ -28,8 +28,6 @@ export type AccountSnapshot =
       projects: readonly TimerProject[];
       /// Where time lands when nothing else names a project.
       defaultProjectId: string | null;
-      /// The project the person pinned recording to, if they pinned one.
-      selectedProjectId: string | null;
     };
 
 export type SignedInAccount = Exclude<AccountSnapshot, { kind: "signed-out" }>;

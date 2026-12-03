@@ -656,7 +656,9 @@ impl AgentTracking {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Attribution {
-    /// The person picked this project to track into.
+    /// A person picked this project to track into. Nothing picks one any more,
+    /// but sessions queued on a machine before that can still carry it, and
+    /// the server still accepts it.
     Selected,
     /// An agent session's working directory resolved to it.
     Agent,
@@ -958,21 +960,12 @@ pub struct MonitorShared {
     /// The account the monitor is currently allowed to record for. This is
     /// separate from the token so locally queued sessions retain their owner.
     pub account_id: Option<String>,
-    /// An explicit choice to track into one project, which outranks the
-    /// working directory an agent happens to be in.
-    pub selected_project: Option<String>,
 }
 
 impl MonitorShared {
-    /// Precedence: what the person chose, then what an agent's working
-    /// directory resolved to, then the default project that catches the rest.
+    /// Precedence: what an agent's working directory resolved to, then the
+    /// default project that catches the rest.
     pub fn current_project(&self, now: u64) -> Option<SessionProject> {
-        if let Some(project_id) = &self.selected_project {
-            return Some(SessionProject {
-                project_id: project_id.clone(),
-                attribution: Attribution::Selected,
-            });
-        }
         if let Some(project_id) = self.agent.effective_project(now) {
             return Some(SessionProject {
                 project_id: project_id.to_string(),
@@ -1708,9 +1701,6 @@ pub struct MonitorStatus {
     /// the last span that closed, so the UI adds this one itself rather than
     /// showing a total that stands still while the work continues.
     pub open_span: Option<OpenSpan>,
-    /// Every project the caller could pick, so the UI can offer the override
-    /// without a second round trip.
-    pub selected_project_id: Option<String>,
 }
 
 /// The open session, as the UI shows it.
@@ -1825,7 +1815,6 @@ impl Monitor {
                 tracker: SessionTracker::new(),
                 default_project: None,
                 account_id: None,
-                selected_project: None,
             })),
             events: Arc::new(PlatformEvents::new()),
             settings_path: config.settings_path,
@@ -2078,16 +2067,7 @@ impl Monitor {
                     process_name,
                     since: iso8601(started_at),
                 }),
-            selected_project_id: shared.selected_project.clone(),
         }
-    }
-
-    /// Points recording at one project until the person clears it. The change
-    /// closes the open session at its last active moment, so the switch never
-    /// backdates work into the newly chosen project.
-    pub fn select_project(&self, project_id: Option<String>) {
-        let mut shared = lock(&self.shared);
-        shared.selected_project = project_id;
     }
 
     /// Establishes the project that catches time nothing else names.
@@ -2103,7 +2083,6 @@ impl Monitor {
         shared.agent = AgentTracking::default();
         shared.tracker = SessionTracker::new();
         shared.default_project = None;
-        shared.selected_project = None;
         shared.account_id = Some(user_id.to_string());
         *lock(&self.sessions_path) = scoped_sessions_path(&self.sessions_path_base, user_id);
     }
@@ -2116,7 +2095,6 @@ impl Monitor {
         shared.agent = AgentTracking::default();
         shared.tracker = SessionTracker::new();
         shared.default_project = None;
-        shared.selected_project = None;
         shared.account_id = None;
     }
 
@@ -4230,7 +4208,7 @@ mod tests {
     }
 
     #[test]
-    fn the_pinned_project_outranks_an_agent_and_the_default() {
+    fn an_agents_project_outranks_the_default() {
         let mut shared = MonitorShared {
             builder: SegmentBuilder::new(),
             settings: MonitorSettings::default(),
@@ -4241,7 +4219,6 @@ mod tests {
             tracker: SessionTracker::new(),
             default_project: Some("default".to_string()),
             account_id: None,
-            selected_project: None,
         };
 
         assert_eq!(
@@ -4264,15 +4241,8 @@ mod tests {
             Some(project("agent", Attribution::Agent)),
         );
 
-        shared.selected_project = Some("pinned".to_string());
-        assert_eq!(
-            shared.current_project(10_000),
-            Some(project("pinned", Attribution::Selected)),
-        );
-
         shared.default_project = None;
         shared.agent.active.clear();
-        shared.selected_project = None;
         assert_eq!(shared.current_project(10_000), None);
     }
 
@@ -4634,7 +4604,6 @@ mod tests {
         assert!(!status.running);
         assert!(status.current_session.is_none());
         assert!(status.agent_active.is_none());
-        assert!(status.selected_project_id.is_none());
 
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -4801,12 +4770,10 @@ mod tests {
 
         monitor.begin_account("u1");
         monitor.set_default_project(Some("p-default-u1".to_string()));
-        monitor.select_project(Some("p-selected-u1".to_string()));
         monitor.begin_account("u2");
 
         let state = lock(&monitor.shared);
         assert_eq!(state.account_id.as_deref(), Some("u2"));
-        assert!(state.selected_project.is_none());
         assert!(state.default_project.is_none());
         assert!(state.mappings.is_empty());
         drop(state);
