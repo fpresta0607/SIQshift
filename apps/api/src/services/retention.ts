@@ -1,4 +1,5 @@
 import type { AuthenticatedSubject } from "../auth.js";
+import { loggableMessage } from "../errors.js";
 import type { ActivitySegmentRepository, UserDailyRollupRepository } from "../repositories.js";
 import type { RollupService } from "./rollups.js";
 import { DAY_MS, retentionCutoff, utcDayStart } from "./utc-days.js";
@@ -156,7 +157,7 @@ export function createRetentionService(dependencies: RetentionServiceDependencie
             coverageFrom: null,
             deleted: 0,
             deletedBefore: null,
-            failed: error instanceof Error ? error.message : String(error),
+            failed: loggableMessage(error),
           });
         }
       }

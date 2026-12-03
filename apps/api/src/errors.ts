@@ -1,4 +1,5 @@
 import { apiErrorSchema, type ApiError, type ApiErrorCode } from "@siqshift/shared";
+import { DrizzleQueryError } from "drizzle-orm";
 import type { Context } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 
@@ -41,11 +42,41 @@ export function jsonError(context: Context, error: AppError, status: ContentfulS
   return context.json(errorBody(error), status);
 }
 
+/**
+ * What a log line may keep of an error. Drizzle writes every value a failed
+ * query was sent - a working directory, a commit subject, an email - into its
+ * message, its stack and its `params`, and the driver's `detail` repeats key
+ * values, so a failed query is logged by its statement, the database's error
+ * code, the names it reports and its call frames. Any other error is logged whole.
+ */
+export function loggableError(error: unknown): unknown {
+  if (!(error instanceof DrizzleQueryError)) return error;
+  // The driver's fields (postgres-js's PostgresError) are its own enumerable properties.
+  const cause: Record<string, unknown> = Object.fromEntries(Object.entries(error.cause ?? {}));
+  // The stack opens with the message, one line for each of its lines, values and all.
+  const messageLineCount = error.message.split("\n").length;
+  return {
+    query: error.query,
+    code: cause.code,
+    constraint: cause.constraint_name,
+    table: cause.table_name,
+    column: cause.column_name,
+    frames: error.stack?.split("\n").slice(messageLineCount).join("\n"),
+  };
+}
+
+/** The one line a log may carry for an error: a failed query by its statement and code, never its values. */
+export function loggableMessage(error: unknown): string {
+  if (!(error instanceof DrizzleQueryError)) return error instanceof Error ? error.message : String(error);
+  const { code } = Object.fromEntries(Object.entries(error.cause ?? {}));
+  return `Failed query${code === undefined ? "" : ` (${String(code)})`}: ${error.query}`;
+}
+
 export function handleAppError(error: Error, context: Context): Response {
   if (error instanceof AppError) {
     return jsonError(context, error);
   }
   // The response stays generic; the log keeps the real failure diagnosable.
-  console.error("siqshift-api: unexpected error", error);
+  console.error("siqshift-api: unexpected error", loggableError(error));
   return jsonError(context, new AppError("internal_error", "An unexpected error occurred."));
 }

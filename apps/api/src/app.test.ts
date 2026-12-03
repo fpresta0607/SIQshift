@@ -209,6 +209,20 @@ describe("API composition", () => {
     expect(response.headers.get("content-security-policy")).toBe("default-src 'none'; frame-ancestors 'none'; base-uri 'none'");
   });
 
+  it.each(["/health%0A", "/me%0D", "/organization%E2%80%A8", "/%E2%80%A9"])(
+    "runs every app-wide middleware for a path ending in an encoded line break (%s)",
+    async (path) => {
+      const { app } = createTestApp();
+
+      const response = await app.request(`http://api.test${path}`, { headers: { origin: "https://desktop.siqshift.test" } });
+
+      expect(response.status).toBe(404);
+      expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+      expect(response.headers.get("content-security-policy")).toBe("default-src 'none'; frame-ancestors 'none'; base-uri 'none'");
+      expect(response.headers.get("access-control-allow-origin")).toBe("https://desktop.siqshift.test");
+    },
+  );
+
   it("returns a stable not-found error for unknown routes", async () => {
     const { app } = createTestApp();
 

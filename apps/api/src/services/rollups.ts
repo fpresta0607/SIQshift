@@ -1,6 +1,7 @@
 import { measureTimeMs, type Interval } from "@siqshift/shared";
 
 import type { AuthenticatedSubject } from "../auth.js";
+import { loggableError } from "../errors.js";
 import type {
   AgentIntervalRecord,
   PresenceIntervalRecord,
@@ -575,7 +576,7 @@ export function foldAfterUpload(rollups: RollupService) {
     try {
       await rollups.refresh(subject, instants);
     } catch (error: unknown) {
-      console.error("siqshift-api: daily rollup refresh failed; those days will be read live", error);
+      console.error("siqshift-api: daily rollup refresh failed; those days will be read live", loggableError(error));
     }
   };
 }

@@ -9,6 +9,7 @@ import {
   DrizzleUserDailyRollupRepository,
 } from "./drizzle-repositories.js";
 import { parseEnv } from "./env.js";
+import { loggableError } from "./errors.js";
 import { createRetentionService, RETENTION_DAYS } from "./services/retention.js";
 import { createRollupService } from "./services/rollups.js";
 
@@ -116,7 +117,7 @@ async function main(): Promise<void> {
 // same guard `packages/database/src/migrate.ts` uses and its cli test pins.
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   void main().catch((error: unknown) => {
-    console.error("siqshift-retention: sweep failed", error);
+    console.error("siqshift-retention: sweep failed", loggableError(error));
     process.exitCode = 1;
   });
 }

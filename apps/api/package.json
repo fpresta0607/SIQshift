@@ -20,11 +20,11 @@
     "dev": "tsx watch --env-file-if-exists=../../.env src/server.ts"
   },
   "dependencies": {
+    "@hono/node-server": "^2.1.11",
     "@siqshift/database": "workspace:*",
     "@siqshift/shared": "workspace:*",
-    "@hono/node-server": "^2.1.0",
     "drizzle-orm": "^0.45.2",
-    "hono": "^4.9.3",
+    "hono": "^4.13.22",
     "jose": "^6.0.12",
     "zod": "^3.24.4"
   },

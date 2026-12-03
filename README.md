@@ -671,6 +671,10 @@ fmt/clippy/test, on every push and pull request.
 Everything except `/health` requires `Authorization: Bearer <Neon Auth JWT>`; the user and
 organization are derived from verified claims, never from the request body.
 
+Each signed-in account may send 600 requests a minute, and 10 invite code attempts every 15 minutes across `POST /accounts`, `/organization/join-preview` and `/organization/join`.
+Past either limit the API answers `429` with the code `rate_limited` and a `Retry-After` header, which the desktop and web clients already treat as "busy, try again shortly".
+The counts live in each API process (`apps/api/src/request-limits.ts`), so a deployment running several replicas allows that much per replica.
+
 | Method | Path | Purpose |
 |---|---|---|
 | `GET` | `/health` | readiness: `200 {"status":"ok"}`; `503 {"status":"schema_behind","pendingMigrations":[…]}` when the database is behind the migrations this build carries, `503 {"status":"schema_unknown"}` when the journal could not be read at all (the driver's own message stays in the log) |
