@@ -28,7 +28,6 @@ const status: MonitorStatus = {
     idleSeconds: 0,
     apps: [],
   },
-  selectedProjectId: null,
 };
 
 const panelFor = (overrides: Partial<Parameters<typeof RecordingPanel>[0]> = {}) => {

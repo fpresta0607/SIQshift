@@ -11,7 +11,6 @@ import {
   type MeStatsResponse,
   type Organization,
   type ProjectListItem,
-  type ProjectScope,
   type ProjectUsageResponse,
   type ReportRow,
   type RepositoryChoice,
@@ -49,11 +48,9 @@ import {
   DashboardFilter,
   DashboardView,
   TeamViewHead,
-  customRangeName,
   dayBounds,
   localDay,
   personTokensOf,
-  reportedAppearance,
   type BoardSort,
   type DashboardDays,
 } from "@siqshift/shared/dashboard-view";
@@ -158,7 +155,6 @@ export const App = ({ client }: AppProps) => {
   /// Why that picture did not go up. The account stands either way.
   const [signupPictureError, setSignupPictureError] = useState<string | undefined>();
 
-  const [scope, setScope] = useState<ProjectScope>("all");
   const [range, setRange] = useState<Range>("30d");
   // Custom days are this visit's own question: the saved preference keeps the
   // last preset, because the preferences contract has no custom range.
@@ -194,9 +190,8 @@ export const App = ({ client }: AppProps) => {
   /// stale read is never drawn under another name.
   const [memberMachines, setMemberMachines] = useState<{ userId: string; devices: readonly Device[] | undefined; isFailed: boolean } | undefined>();
   /// The home screen's own reading: today, for the signed-in viewer, over
-  /// whichever project the filing header is pointed at. It keeps its own copy
-  /// so opening a teammate's month in All stats never rewrites the day the
-  /// clock above is counting.
+  /// every project. It keeps its own copy so opening a teammate's month in All
+  /// stats never rewrites the day the clock above is counting.
   const [todayStats, setTodayStats] = useState<MeStatsResponse | undefined>();
   const [todayFailed, setTodayFailed] = useState(false);
   const [todayTick, setTodayTick] = useState(0);
@@ -207,13 +202,6 @@ export const App = ({ client }: AppProps) => {
   const [allStatsOpen, setAllStatsOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsError, setSettingsError] = useState<string | undefined>();
-  const [scopePickerOpen, setScopePickerOpen] = useState(false);
-  const [newProjectOpen, setNewProjectOpen] = useState(false);
-  const [newProjectName, setNewProjectName] = useState("");
-  const [newProjectBusy, setNewProjectBusy] = useState(false);
-  const [newProjectError, setNewProjectError] = useState<string | undefined>();
-  const [newProjectRepositories, setNewProjectRepositories] = useState<readonly RepositoryChoice[]>([]);
-  const [newProjectRepository, setNewProjectRepository] = useState<RepositoryChoice | null>(null);
   const [copied, setCopied] = useState(false);
   const [joinCode, setJoinCode] = useState("");
   const [joinBusy, setJoinBusy] = useState(false);
@@ -227,37 +215,18 @@ export const App = ({ client }: AppProps) => {
     setAuthError("Your session expired. Sign in again.");
   }, []);
 
-  // A project filter narrows nothing in a workspace of one project, so it is
-  // drawn only once the project list has loaded with a choice to make. The
-  // All stats page reads the project its filter shows and All projects
-  // otherwise, and never overwrites `scope`: that is the home screen's own
-  // project, and the saved preference a failed or late project list must not
-  // reset.
-  const isProjectFilterShown = projects.length > 1;
-  const statsScope: ProjectScope = isProjectFilterShown ? scope : "all";
-
-  const scopeParams = useCallback(
-    (base: string): string => (scope === "all" ? base : withParams(base, { scope })),
-    [scope],
-  );
-  const statsScopeParams = useCallback(
-    (base: string): string => (statsScope === "all" ? base : withParams(base, { scope: statsScope })),
-    [statsScope],
-  );
   /// The dashboard's range as a query: a preset, or the custom days.
   const statsQuery = isCustomRange ? boundsQuery(dayBounds(customDays)) : rangeQuery(range);
 
   // The agents' read for the person picked, as a query shared by the group
   // heads and by the rows behind them so a drawer can never ask under a
-  // different range, scope or person than the head it hangs from. The team
+  // different range or person than the head it hangs from. The team
   // sends no parameter at all, so the page keeps working against an API
   // deployed before `userId` existed: the filters schema is strict, and an
   // unknown key is a 400 that empties the agents' cards.
   const shiftsQuery = useCallback(
-    (): string => statsScopeParams(
-      member === undefined ? statsQuery : withParams(statsQuery, { userId: member.id }),
-    ),
-    [statsScopeParams, statsQuery, member],
+    (): string => (member === undefined ? statsQuery : withParams(statsQuery, { userId: member.id })),
+    [statsQuery, member],
   );
 
   // One page of one group's shifts, asked for when a drawer opens. Its
@@ -331,9 +300,6 @@ export const App = ({ client }: AppProps) => {
         }
         if (projectsResult.status === "fulfilled") setProjects(projectsResult.value.projects);
         if (preferencesResult.status === "fulfilled") {
-          // The unassigned scope is retired from the pickers; a stored one
-          // reads as everything rather than as a blank select.
-          setScope(preferencesResult.value.scope === "unassigned" ? "all" : preferencesResult.value.scope);
           setRange(preferencesResult.value.range);
         }
         setPreferencesReady(true);
@@ -346,7 +312,7 @@ export const App = ({ client }: AppProps) => {
     };
   }, [client, signedIn, expireSession]);
 
-  // The board, refetched whenever scope or range move. It reports its own
+  // The board, refetched whenever the range moves. It reports its own
   // failure to the page banner and hands the message back, so a caller behind
   // an overlay that covers the banner can repeat it where it can be read.
   const boardRequest = useRef(0);
@@ -355,7 +321,7 @@ export const App = ({ client }: AppProps) => {
     const request = boardRequest.current;
     setBoardFailed(false);
     try {
-      const report = await client.workspace(statsScopeParams(statsQuery));
+      const report = await client.workspace(statsQuery);
       if (request !== boardRequest.current) return undefined;
       setWorkspace(report);
       setDataError(undefined);
@@ -372,11 +338,11 @@ export const App = ({ client }: AppProps) => {
       setDataError(message);
       return message;
     }
-  }, [client, statsQuery, statsScopeParams, expireSession]);
+  }, [client, statsQuery, expireSession]);
 
   useEffect(() => {
     setWorkspace(undefined);
-  }, [statsQuery, statsScope]);
+  }, [statsQuery]);
 
   useEffect(() => {
     if (!signedIn || !preferencesReady) return;
@@ -392,24 +358,24 @@ export const App = ({ client }: AppProps) => {
       preferencesDirty.current = true;
       return;
     }
-    void client.updatePreferences({ scope, range }).catch(() => undefined);
-  }, [client, signedIn, preferencesReady, scope, range]);
+    void client.updatePreferences({ range }).catch(() => undefined);
+  }, [client, signedIn, preferencesReady, range]);
 
-  // The day is asked of one workspace about one project, so moving either asks
-  // a different question and the answer on screen stops being an answer. Only
-  // the refresh tick below keeps last-good rows, because there nothing moved.
+  // The day is asked of one workspace, so moving to another asks a different
+  // question and the answer on screen stops being an answer. Only the refresh
+  // tick below keeps last-good rows, because there nothing moved.
   useEffect(() => {
     setTodayStats(undefined);
     setTodayFailed(false);
-  }, [scope, organization?.id]);
+  }, [organization?.id]);
 
-  // The home screen's day. It follows the filing header's project and nothing
-  // else: the All-stats range picker used to move it, which quietly turned the
-  // heading's own date into a month's total.
+  // The home screen's day. It reads every project and follows nothing else: the
+  // All-stats range picker used to move it, which quietly turned the heading's
+  // own date into a month's total.
   useEffect(() => {
     if (!signedIn || !preferencesReady) return undefined;
     let cancelled = false;
-    client.meStats(scopeParams(rangeQuery("today"))).then(
+    client.meStats(rangeQuery("today")).then(
       (result) => {
         if (cancelled) return;
         setTodayStats(result);
@@ -427,7 +393,7 @@ export const App = ({ client }: AppProps) => {
     return () => {
       cancelled = true;
     };
-  }, [client, signedIn, preferencesReady, scopeParams, expireSession, todayTick]);
+  }, [client, signedIn, preferencesReady, expireSession, todayTick]);
 
   // A tab nobody is looking at asks nothing: the tick is skipped while the
   // document is hidden, and becoming visible asks at once, so the panel is
@@ -459,7 +425,7 @@ export const App = ({ client }: AppProps) => {
     let cancelled = false;
     setMemberStats(undefined);
     setMemberFailed(false);
-    client.meStats(statsScopeParams(withParams(statsQuery, { userId: subjectId }))).then(
+    client.meStats(withParams(statsQuery, { userId: subjectId })).then(
       (result) => {
         if (!cancelled) setMemberStats(result);
       },
@@ -475,7 +441,7 @@ export const App = ({ client }: AppProps) => {
     return () => {
       cancelled = true;
     };
-  }, [client, signedIn, preferencesReady, allStatsOpen, statsQuery, subjectId, statsScopeParams, expireSession]);
+  }, [client, signedIn, preferencesReady, allStatsOpen, statsQuery, subjectId, expireSession]);
 
   // Which build each of the subject's machines last ran. The server refuses a
   // teammate's list to anyone but an administrator, so a member is never asked
@@ -507,14 +473,13 @@ export const App = ({ client }: AppProps) => {
   useEffect(() => {
     if (!signedIn || !preferencesReady || !allStatsOpen) return undefined;
     let cancelled = false;
-    const boardQuery = statsScopeParams(statsQuery);
     setAgentShifts(undefined);
     setAgentShiftsFailed(false);
     client.agentShifts(shiftsQuery()).then(
       (result) => {
         if (cancelled) return;
         setAgentShifts(result);
-        setBoardTokens({ query: boardQuery, agents: result });
+        setBoardTokens({ query: statsQuery, agents: result });
       },
       (error: unknown) => {
         if (cancelled) return;
@@ -528,16 +493,16 @@ export const App = ({ client }: AppProps) => {
     return () => {
       cancelled = true;
     };
-  }, [client, signedIn, preferencesReady, allStatsOpen, shiftsQuery, statsScopeParams, statsQuery, expireSession]);
+  }, [client, signedIn, preferencesReady, allStatsOpen, shiftsQuery, statsQuery, expireSession]);
 
-  // The live view reads "now", not the range, so it follows the scope alone
-  // and re-asks on the minute tick like the Today panel does - a live card
-  // that only read once on open would be neither. The person picked is
+  // The live view reads "now", not the range, so it re-asks on the minute tick
+  // like the Today panel does - a live card that only read once on open would
+  // be stale. The person picked is
   // applied at render, so going back to everyone never needs a second fetch.
   useEffect(() => {
     if (!signedIn || !preferencesReady || !allStatsOpen) return undefined;
     let cancelled = false;
-    client.liveAgentSessions(statsScopeParams("")).then(
+    client.liveAgentSessions("").then(
       (result) => {
         if (!cancelled) {
           setLiveSessions(result);
@@ -556,13 +521,13 @@ export const App = ({ client }: AppProps) => {
     return () => {
       cancelled = true;
     };
-  }, [client, signedIn, preferencesReady, allStatsOpen, statsScopeParams, todayTick, expireSession]);
+  }, [client, signedIn, preferencesReady, allStatsOpen, todayTick, expireSession]);
 
   // Recent sessions load only while their drawer is open, one page at a time.
   useEffect(() => {
     if (!signedIn || !preferencesReady || !sessionsOpen) return undefined;
     let cancelled = false;
-    client.report(withParams(statsScopeParams(statsQuery), { page: String(sessionPage), pageSize: "25" })).then(
+    client.report(withParams(statsQuery, { page: String(sessionPage), pageSize: "25" })).then(
       (result) => {
         if (cancelled) return;
         setSessionRows((current) => (sessionPage === 1 ? result.rows : [...current, ...result.rows]));
@@ -573,14 +538,14 @@ export const App = ({ client }: AppProps) => {
     return () => {
       cancelled = true;
     };
-  }, [client, signedIn, preferencesReady, sessionsOpen, statsQuery, sessionPage, statsScopeParams]);
+  }, [client, signedIn, preferencesReady, sessionsOpen, statsQuery, sessionPage]);
 
-  // Reset on scope, range, or a fresh open: reopening the drawer with a page
+  // Reset on range or a fresh open: reopening the drawer with a page
   // counter still at 2 would append page 2's rows on top of themselves.
   useEffect(() => {
     setSessionPage(1);
     setSessionRows([]);
-  }, [statsScope, statsQuery, sessionsOpen]);
+  }, [statsQuery, sessionsOpen]);
 
   // Settings draws the viewer's picture from what /me last said, so opening it
   // asks again: a picture put up or taken down from the desktop since then
@@ -692,7 +657,6 @@ export const App = ({ client }: AppProps) => {
     clearWorkspaceView();
     setAllStatsOpen(false);
     setSettingsOpen(false);
-    setScopePickerOpen(false);
     setPreferencesReady(false);
     preferencesDirty.current = false;
     setAuthError(undefined);
@@ -711,30 +675,19 @@ export const App = ({ client }: AppProps) => {
       setOrganization(refreshed.organization);
       setTodayTick((tick) => tick + 1);
       clearWorkspaceView();
-      // A project id never crosses workspaces, so the scope goes back to
-      // everything here rather than as a side effect of the refresh below:
-      // whatever fails after this point, the page stops asking the new
-      // workspace about a project belonging to the old one. Moving the scope
-      // is also what makes the effect that follows it reload the board, so
-      // only a page already reading everything has to ask for itself - and
-      // there the reload below closes over the same "all" it needs.
-      const readingEverything = statsScope === "all";
-      setScope("all");
-      // The new workspace has its own projects; the filing header, the picker
-      // and every scoped request would otherwise still name the old one's. Its
-      // failure is reported but not fatal: the board was just emptied of the
-      // old workspace's people and has to be asked for the new one's either
-      // way, or it would claim an emptiness nothing ever measured.
+      // The new workspace has its own projects, and settings would otherwise
+      // still list the old one's. Its failure is reported but not fatal: the
+      // board was just emptied of the old workspace's people and has to be
+      // asked for the new one's either way, or it would claim an emptiness
+      // nothing ever measured.
       let failure: string | undefined;
       try {
         await refreshProjects();
       } catch (error: unknown) {
         failure = messageFor(error);
       }
-      if (readingEverything) {
-        const boardFailure = await reloadBoard();
-        failure ??= boardFailure;
-      }
+      const boardFailure = await reloadBoard();
+      failure ??= boardFailure;
       setSettingsError(failure);
     } catch (error: unknown) {
       // Past the join itself the code was accepted, so the panel reports what
@@ -772,64 +725,9 @@ export const App = ({ client }: AppProps) => {
     }
   };
 
-  /// Reports whether the scope the board reads survived the refresh. A scope
-  /// naming a project the list no longer carries falls back to everything, and
-  /// the effects that follow `scope` and the project count reload the board
-  /// and the day themselves, so a caller must not fire its own reload against
-  /// a scope that moved.
-  const refreshProjects = async (): Promise<boolean> => {
+  const refreshProjects = async (): Promise<void> => {
     const listed = await client.projects();
     setProjects(listed.projects);
-    const scopeSurvives = scope === "all" || listed.projects.some((project) => project.id === scope);
-    if (!scopeSurvives) setScope("all");
-    const statsScopeAfter = scopeSurvives && listed.projects.length > 1 ? scope : "all";
-    return statsScopeAfter === statsScope;
-  };
-
-  /// Opens the New project box with the viewer's unclaimed repositories. The
-  /// list is a suggestion: an API that cannot answer it leaves the plain box.
-  const openNewProject = (): void => {
-    setNewProjectOpen(true);
-    client.repositoryChoices().then(
-      (response) => setNewProjectRepositories(response.repositories),
-      () => setNewProjectRepositories([]),
-    );
-  };
-
-  const closeNewProject = (): void => {
-    setNewProjectOpen(false);
-    setNewProjectName("");
-    setNewProjectError(undefined);
-    setNewProjectRepositories([]);
-    setNewProjectRepository(null);
-  };
-
-  /// Picking a repository names the project after it, and the name stays editable.
-  const pickRepository = (repository: RepositoryChoice | null): void => {
-    setNewProjectRepository(repository);
-    if (repository !== null) setNewProjectName(repository.name.slice(0, 80));
-  };
-
-  /// Creates a project and points the dashboard at it, which is the only
-  /// reason to make one from the filing header. A picked repository is
-  /// created with it as the project's folder link.
-  const createProject = async (event: React.FormEvent<HTMLFormElement>): Promise<void> => {
-    event.preventDefault();
-    const trimmed = newProjectName.trim();
-    if (newProjectBusy || trimmed === "") return;
-    setNewProjectBusy(true);
-    setNewProjectError(undefined);
-    try {
-      const created = await client.createProject(trimmed, newProjectRepository?.repoKey);
-      await refreshProjects();
-      closeNewProject();
-      setScope(created.id);
-      setScopePickerOpen(false);
-    } catch (error: unknown) {
-      setNewProjectError(messageFor(error));
-    } finally {
-      setNewProjectBusy(false);
-    }
   };
 
   /// Puts up or takes down the viewer's own picture, then rereads the board so
@@ -962,7 +860,7 @@ export const App = ({ client }: AppProps) => {
 
   const boardHasTime = workspace !== undefined
     && (workspace.activeSeconds > 0 || workspace.agentSeconds > 0 || workspace.projects.length > 0);
-  const boardAgents = boardTokens?.query === statsScopeParams(statsQuery) ? boardTokens.agents : undefined;
+  const boardAgents = boardTokens?.query === statsQuery ? boardTokens.agents : undefined;
   const boardMembers = (workspace?.members ?? [])
     .map((entry) => ({
       id: entry.user.id,
@@ -974,7 +872,6 @@ export const App = ({ client }: AppProps) => {
       tokens: personTokensOf(boardAgents, entry.user.id),
       isSelf: entry.user.id === selfId,
     }));
-  const appearanceOf = (projectId: string) => reportedAppearance(workspace?.projects ?? [], projects, projectId);
   const subjectEntry = workspace?.members.find((entry) => entry.user.id === subjectId);
   const subject = subjectId === undefined
     ? undefined
@@ -1003,24 +900,10 @@ export const App = ({ client }: AppProps) => {
         appRows: buildAppRows(memberStats.apps),
       };
   const statsBounds = isCustomRange ? dayBounds(customDays) : rangeBounds(range);
-  const filterProjects = projects.map((project) => ({
-    id: project.id,
-    name: project.name,
-    appearance: appearanceOf(project.id),
-    firstDay: localDay(new Date(project.createdAt)),
-  }));
-  const rangeName = isCustomRange
-    ? customRangeName(customDays, filterProjects.find((project) => project.id === statsScope)?.firstDay)
-    : rangeSentence[range];
+  const rangeName = isCustomRange ? "Custom" : rangeSentence[range];
   const rangeSubtitle = statsBounds === undefined
     ? rangeName
     : `${rangeName} · ${formatRangeDays(statsBounds.fromAt, statsBounds.toExclusiveAt)}`;
-
-  // Where the dashboard is pointed. The desktop's header names the project its
-  // recording files under; a browser records nothing, so the same line names
-  // the project everything below is read for.
-  const scopeProject = scope === "all" ? undefined : projects.find((project) => project.id === scope);
-  const scopeName = scope === "all" ? "All projects" : scopeProject?.name ?? "Unknown project";
 
   const todayTotalSeconds = todayStats?.totalDurationSeconds ?? 0;
   const todayProjectRows = buildProjectRows(todayStats?.projects ?? []).map((row) => ({
@@ -1061,32 +944,6 @@ export const App = ({ client }: AppProps) => {
       <div className="screen">
         {dataError && <p className="error" role="alert">{dataError}</p>}
 
-        {/* Where the time is read from, named in words rather than hidden
-            behind an icon: the workspace, then the project, then a plain link
-            to change it. */}
-        <div className="filing-header">
-          <p className="filing-where" data-testid="filing-where">
-            {organization && <span className="filing-org">{organization.name}</span>}
-            <span className="filing-project">
-              <span
-                className="project-dot"
-                aria-hidden="true"
-                style={scopeProject?.color == null ? undefined : { background: scopeProject.color }}
-              />
-              {scopeName}
-            </span>
-          </p>
-          <button
-            className="filing-change"
-            type="button"
-            data-testid="filing-change"
-            aria-expanded={scopePickerOpen}
-            onClick={() => setScopePickerOpen((open) => !open)}
-          >
-            {scopePickerOpen ? "Done" : "Change"}
-          </button>
-        </div>
-
         {/* The clock and nothing else: a label, and the day's total under it. */}
         <section className="hero card recording-card" aria-labelledby="recording-heading">
           <h2 id="recording-heading" className="hero-title">
@@ -1100,56 +957,6 @@ export const App = ({ client }: AppProps) => {
           <p className="subtle hero-note">
             Recorded for you by the SIQshift app on your computers. There is nothing to start here.
           </p>
-          {scopePickerOpen && (
-            <div className="filing-picker">
-              {/* One project at a time, so this is a radio group wearing a
-                  tick rather than a row of checkboxes that could imply two. */}
-              <div className="project-picker" role="radiogroup" aria-label="Show time from" data-testid="project-picker">
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={scope === "all"}
-                  className="project-choice"
-                  onClick={() => { setScope("all"); setScopePickerOpen(false); }}
-                >
-                  <span className="project-tick" aria-hidden="true">{scope === "all" ? "✓" : ""}</span>
-                  All projects
-                </button>
-                {projects.map((project) => (
-                  <button
-                    key={project.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={scope === project.id}
-                    className="project-choice"
-                    onClick={() => { setScope(project.id); setScopePickerOpen(false); }}
-                  >
-                    <span className="project-tick" aria-hidden="true">{scope === project.id ? "✓" : ""}</span>
-                    {project.name}
-                  </button>
-                ))}
-              </div>
-              {newProjectOpen ? (
-                <form className="new-project-form" onSubmit={createProject}>
-                  <label>New project name<input value={newProjectName} onChange={(event) => setNewProjectName(event.target.value)} maxLength={80} placeholder="e.g. Client work" autoComplete="off" required /></label>
-                  <RepositoryPicker
-                    repositories={newProjectRepositories}
-                    query={newProjectName}
-                    picked={newProjectRepository}
-                    isBusy={newProjectBusy}
-                    onPick={pickRepository}
-                  />
-                  {newProjectError && <p className="error" role="alert">{newProjectError}</p>}
-                  <div className="new-project-actions">
-                    <button className="primary" type="submit" disabled={newProjectBusy || newProjectName.trim() === ""}>{newProjectBusy ? "Creating…" : "Create project"}</button>
-                    <button className="ghost" type="button" disabled={newProjectBusy} onClick={closeNewProject}>Cancel</button>
-                  </div>
-                </form>
-              ) : (
-                <button className="new-project-trigger" type="button" onClick={openNewProject}>New project…</button>
-              )}
-            </div>
-          )}
         </section>
 
         {/* The main surface below the clock: where today's time went, grouped
@@ -1253,9 +1060,6 @@ export const App = ({ client }: AppProps) => {
                   }}
                   days={customDays}
                   onDays={setCustomDays}
-                  projects={isProjectFilterShown ? filterProjects : undefined}
-                  project={statsScope}
-                  onProject={setScope}
                 />
                 <button className="tv-close" type="button" aria-label="Close all stats" onClick={() => setAllStatsOpen(false)}>✕</button>
               </TeamViewHead>
@@ -1287,9 +1091,7 @@ export const App = ({ client }: AppProps) => {
                   boardNotes={[
                     ...boardHasTime
                       ? []
-                      : [statsScope === "all"
-                        ? "No recorded time in this range yet. Install the desktop app and it records on its own."
-                        : "Nothing recorded here in this range. Pick another range, or All projects."],
+                      : ["No recorded time in this range yet. Install the desktop app and it records on its own."],
                     ...boardMembers.length > 1 && member === undefined ? ["Select a teammate to explore their work."] : [],
                   ]}
                   live={{
@@ -1410,7 +1212,7 @@ export const App = ({ client }: AppProps) => {
               // be reread or the card keeps calling a renamed project the old name.
               setTodayTick((tick) => tick + 1);
               void refreshProjects()
-                .then((scopeSurvives) => (scopeSurvives ? reloadBoard() : undefined))
+                .then(() => reloadBoard())
                 .then((failure) => setSettingsError(failure))
                 .catch((error: unknown) => setSettingsError(messageFor(error)));
             }} />
@@ -1463,10 +1265,13 @@ type ProjectsGroupProps = {
   onChanged: () => void;
 };
 
-/** Rename, create, and the guarded delete: the whole management surface. */
+/** Rename, create (with the repository link), and the guarded delete: the whole management surface. */
 const ProjectsGroup = ({ client, projects, onChanged }: ProjectsGroupProps) => {
   const [error, setError] = useState<string | undefined>();
+  const [isCreating, setIsCreating] = useState(false);
   const [newName, setNewName] = useState("");
+  const [repositories, setRepositories] = useState<readonly RepositoryChoice[]>([]);
+  const [pickedRepository, setPickedRepository] = useState<RepositoryChoice | null>(null);
   const [renamingId, setRenamingId] = useState<string | undefined>();
   const [renameDraft, setRenameDraft] = useState("");
   const [picking, setPicking] = useState<ProjectListItem | undefined>();
@@ -1485,6 +1290,29 @@ const ProjectsGroup = ({ client, projects, onChanged }: ProjectsGroupProps) => {
     } finally {
       setBusy(false);
     }
+  };
+
+  /// Opens the New project box with the viewer's unclaimed repositories. The
+  /// list is a suggestion: an API that cannot answer it leaves the plain box.
+  const openNewProject = (): void => {
+    setIsCreating(true);
+    client.repositoryChoices().then(
+      (response) => setRepositories(response.repositories),
+      () => setRepositories([]),
+    );
+  };
+
+  const closeNewProject = (): void => {
+    setIsCreating(false);
+    setNewName("");
+    setRepositories([]);
+    setPickedRepository(null);
+  };
+
+  /// Picking a repository names the project after it, and the name stays editable.
+  const pickRepository = (repository: RepositoryChoice | null): void => {
+    setPickedRepository(repository);
+    if (repository !== null) setNewName(repository.name.slice(0, 80));
   };
 
   return (
@@ -1577,22 +1405,35 @@ const ProjectsGroup = ({ client, projects, onChanged }: ProjectsGroupProps) => {
               </li>
             ))}
           </ul>
-          <form
-            className="manage-create"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void act(async () => {
-                await client.createProject(newName.trim());
-                setNewName("");
-              });
-            }}
-          >
-            <label>
-              <span className="visually-hidden">New project name</span>
-              <input value={newName} onChange={(event) => setNewName(event.target.value)} placeholder="New project…" maxLength={80} required />
-            </label>
-            <button className="ghost" type="submit" disabled={busy}>Create</button>
-          </form>
+          {isCreating ? (
+            <form
+              className="new-project-form"
+              onSubmit={(event) => {
+                event.preventDefault();
+                const trimmed = newName.trim();
+                if (busy || trimmed === "") return;
+                void act(async () => {
+                  await client.createProject(trimmed, pickedRepository?.repoKey);
+                  closeNewProject();
+                });
+              }}
+            >
+              <label>New project name<input value={newName} onChange={(event) => setNewName(event.target.value)} maxLength={80} placeholder="e.g. Client work" autoComplete="off" required /></label>
+              <RepositoryPicker
+                repositories={repositories}
+                query={newName}
+                picked={pickedRepository}
+                isBusy={busy}
+                onPick={pickRepository}
+              />
+              <div className="new-project-actions">
+                <button className="primary" type="submit" disabled={busy || newName.trim() === ""}>{busy ? "Creating…" : "Create project"}</button>
+                <button className="ghost" type="button" disabled={busy} onClick={closeNewProject}>Cancel</button>
+              </div>
+            </form>
+          ) : (
+            <button className="new-project-trigger" type="button" onClick={openNewProject}>New project…</button>
+          )}
         </>
       ) : (
         <div className="manage-delete" data-testid="project-delete-confirm">

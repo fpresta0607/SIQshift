@@ -395,7 +395,7 @@ describe("web client", () => {
     const { client, fetchMock } = clientWith(async (url) => (
       url.endsWith("/token") ? jsonResponse({ token: "jwt" }) : jsonResponse({ members: [] })
     ));
-    const query = "?fromAt=2026-07-13T05:00:00.000Z&toExclusiveAt=2026-08-12T05:00:00.000Z&scope=p1";
+    const query = "?fromAt=2026-07-13T05:00:00.000Z&toExclusiveAt=2026-08-12T05:00:00.000Z";
 
     // Act
     await client.workspace(query);

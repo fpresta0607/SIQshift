@@ -254,19 +254,9 @@ button:disabled { opacity: .55; cursor: default; }
 /* The page's one filter: the range, the project, and custom days when picked. */
 .tv-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
 .tv-filter .seg { flex-wrap: wrap; max-width: 100%; }
-.tv-project-filter { position: relative; }
-.tv-project-button, .tv-project-menu button { display: inline-flex; align-items: center; gap: 8px; min-height: 38px; border: 1px solid var(--glass-border); border-radius: 10px; padding: 4px 12px 4px 6px; background: rgba(3, 5, 10, .55); color: #ffffff; font-size: .8rem; font-weight: 600; white-space: nowrap; }
-.tv-project-button:hover { border-color: var(--glass-border-hover); }
-.tv-project-filter .project-icon, .tv-all-projects { width: 24px; height: 24px; }
-.tv-all-projects { flex: none; color: var(--text-secondary); }
-.tv-project-menu { position: absolute; top: calc(100% + 6px); right: 0; z-index: 5; display: grid; gap: 2px; min-width: 220px; max-height: 320px; overflow-y: auto; border: 1px solid var(--glass-border-hover); border-radius: 12px; padding: 6px; background: var(--chart-tooltip-surface); box-shadow: var(--glass-shadow); }
-.tv-project-menu button { width: 100%; border-color: transparent; background: transparent; }
-.tv-project-menu button:hover, .tv-project-menu button[aria-checked="true"] { background: color-mix(in srgb, var(--accent-green) 13%, transparent); color: var(--mint); }
 .tv-days { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .tv-days label { display: inline-flex; align-items: center; gap: 6px; margin: 0; color: var(--text-secondary); font-size: .76rem; font-weight: 500; letter-spacing: normal; text-transform: none; }
 .tv-days input { min-height: 34px; border: 1px solid var(--glass-border); border-radius: 8px; padding: 3px 8px; background: rgba(3, 5, 10, .55); color: #ffffff; color-scheme: dark; font: inherit; font-size: .8rem; }
-.tv-days .ghost { padding: 6px 12px; font-size: .78rem; }
-.tv-days .ghost[aria-pressed="true"] { border-color: var(--glass-border-hover); color: var(--mint); }
 .tv-days-note { flex-basis: 100%; margin: 0; color: var(--text-secondary); font-size: .74rem; }
 
 .tv-totals { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
@@ -411,7 +401,6 @@ button:disabled { opacity: .55; cursor: default; }
   .tv-title { flex: 1 1 calc(100% - 60px); }
   .tv-close { order: 1; }
   .tv-head .seg, .tv-head .tv-filter { order: 2; }
-  .tv-project-menu { right: auto; left: 0; }
   .seg.is-primary button { min-height: 32px; padding: 4px 12px; font-size: .82rem; }
   .seg button { padding: 4px 9px; font-size: .76rem; }
   .tv-card { padding: 12px 12px 13px; }

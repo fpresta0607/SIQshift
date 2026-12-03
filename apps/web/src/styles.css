@@ -42,15 +42,6 @@ select {
 }
 select:disabled { opacity: .55; }
 
-/* Where the time is read from, said in words above the clock: workspace,
-   project, and a plain text link to change it. */
-.filing-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.filing-where { display: grid; min-width: 0; gap: 1px; margin: 0; }
-.filing-org { color: var(--accent-green); font-size: .64rem; font-weight: 700; letter-spacing: .18em; text-transform: uppercase; opacity: .85; }
-.filing-project { display: flex; min-width: 0; align-items: center; gap: 7px; overflow: hidden; color: #ffffff; font-size: 1.05rem; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-.filing-change { flex: none; border: 1px solid var(--glass-border); border-radius: 999px; padding: 4px 12px; background: rgba(3, 5, 10, .5); color: var(--text-secondary); font-size: .7rem; letter-spacing: .04em; cursor: pointer; }
-.filing-change:hover, .filing-change:focus-visible { border-color: var(--accent-green); color: #ffffff; }
-
 /* The clock: a quiet label, then the day's total as the page's largest
    element. */
 .hero { text-align: center; }
@@ -62,29 +53,7 @@ select:disabled { opacity: .55; }
 /* The day's total is the page: green, so it reads as time being kept. */
 .recording-card .elapsed { color: var(--accent-green); }
 
-/* Which project the page is read for: a list you pick exactly one of. A tick
-   rather than checkboxes, because a checkbox column reads as "you may choose
-   several" and you may not. */
-.filing-picker { display: grid; gap: 10px; margin-top: 12px; text-align: left; }
-.project-picker { display: grid; gap: 2px; max-height: 11rem; overflow-y: auto; border: 1px solid var(--glass-border); border-radius: var(--radius); padding: 4px; }
-.project-choice {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  border: 0;
-  border-radius: 6px;
-  padding: 7px 9px;
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: .84rem;
-  letter-spacing: normal;
-  text-align: left;
-  text-transform: none;
-  cursor: pointer;
-}
-.project-choice:hover { background: rgba(163, 179, 194, 0.1); color: #ffffff; }
-.project-choice[aria-checked="true"] { background: rgba(0, 229, 155, .1); color: #ffffff; }
-.project-tick { width: .7rem; flex: none; color: var(--accent-green); font-size: .8rem; line-height: 1; }
+/* Making a project, in the settings Projects group: a text link that opens the name and repository box. */
 .new-project-trigger { border: 0; padding: 0; background: transparent; color: var(--text-secondary); font-size: .78rem; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; justify-self: start; }
 .new-project-trigger:hover, .new-project-trigger:focus-visible { color: #ffffff; }
 .new-project-form { display: grid; gap: 10px; margin-top: 0; text-align: left; }
@@ -324,8 +293,6 @@ a.download-secondary:hover { color: #ffffff; }
 .manage-actions button:hover, .manage-row button:hover { color: #ffffff; }
 .manage-rename { display: flex; flex: 1; gap: 8px; align-items: center; margin: 0; }
 .manage-rename label { flex: 1; min-width: 0; }
-.manage-create { display: flex; gap: 8px; margin: 0; }
-.manage-create label { flex: 1; }
 .manage-delete { display: grid; gap: 14px; }
 .manage-delete p { margin: 0; font-size: .93rem; line-height: 1.55; }
 .is-danger { border-color: rgba(221, 93, 79, .5); color: #ffb4aa; }

@@ -25,7 +25,7 @@ import { WorkChart, type ChartTokens } from "./work-chart.js";
 export { TeamTotals, type TeamTotal } from "./team-totals.js";
 export { TeamViewHead } from "./team-view-head.js";
 export { WorkChart, type ChartTokenBucket, type ChartTokens } from "./work-chart.js";
-export { DashboardFilter, customRangeName, dayBounds, localDay, type DashboardDays, type DashboardFilterProject } from "./dashboard-filter.js";
+export { DashboardFilter, dayBounds, localDay, type DashboardDays } from "./dashboard-filter.js";
 
 /**
  * The dashboard: one page, no tabs, where every stat is drawn once. Both apps
@@ -160,32 +160,6 @@ export type DashboardViewProps = {
 };
 
 const LOADING = "…";
-
-/** A project as a report names it, with the icon and color a server that predates them leaves out. */
-type ReportedProject = { id: string; name: string; icon?: string | null | undefined; color?: string | null | undefined };
-
-/** A project from the caller's own project list, which knows whether it is the workspace's default. */
-type ListedProject = { id: string; isDefault: boolean; icon?: string | null | undefined; color?: string | null | undefined };
-
-/**
- * The icon and color a project wears on the dashboard: the pair the workspace
- * report gives it, else the pair the caller's own project list gives it, else
- * the pair its id assigns. The report is read with the view, so where it lists
- * the project the whole view agrees on one pair. The caller's list covers what
- * it does not list yet - the open stretch's project before it uploads, or any
- * project while the report loads - and says which project is the default, so
- * the default still wears its own pair and a picked pair is never swapped for
- * one the id would assign.
- */
-export const reportedAppearance = (
-  projects: readonly { project: ReportedProject }[],
-  listed: readonly ListedProject[],
-  projectId: string,
-): ProjectAppearance => {
-  const own = listed.find((project) => project.id === projectId);
-  const resolved = projects.find((entry) => entry.project.id === projectId)?.project ?? own;
-  return projectAppearance({ id: projectId, isDefault: own?.isDefault ?? false, icon: resolved?.icon, color: resolved?.color });
-};
 
 const byTokens = <Row extends { tokens?: number | undefined; agentSeconds: number }>(a: Row, b: Row): number =>
   (b.tokens ?? 0) - (a.tokens ?? 0) || b.agentSeconds - a.agentSeconds;

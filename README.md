@@ -139,29 +139,28 @@ a gap nothing can vouch for.
 
 ### Where the hours land
 
-Every session belongs to exactly one project, resolved in this order:
+Every session belongs to exactly one project, and nobody picks it: time is always worked out, resolved in this order.
 
-1. **The project the person pinned.** The desktop app's picker is an override, not a start button.
-2. **The repository an agent is working in.** Agent CLIs report their working directory, and the desktop resolves the repository around it to its **main** checkout, so a shift in a linked worktree lands on the same project as a shift in the checkout that worktree hangs off.
+1. **The repository an agent is working in.** Agent CLIs report their working directory, and the desktop resolves the repository around it to its **main** checkout, so a shift in a linked worktree lands on the same project as a shift in the checkout that worktree hangs off.
    Three lanes then answer in order, each only when the one before it found nothing: the repository root's path, the working directory's path, and the repository's git remote.
    The two path lanes are `resolveProjectForCwd` matching against the user's path mappings by normalized longest prefix on path-segment boundaries, so `c:/dev/siqshift` matches `c:/dev/siqshift/src` but never `c:/dev/siqshift-extra`.
    The remote lane matches the repository's normalized remote against the `repo_url` a path mapping carries, which is the only lane that reaches a worktree kept outside every mapped root.
    An agent shift the three lanes leave unplaced takes a fourth on the server: the project this operator's own shifts of the same repository were already placed in, so a no-mistakes gate worktree under `~/.no-mistakes` lands where the checkout it was run from did.
    A lane matching two different projects is ambiguous and resolves to nothing rather than to a guess.
-3. **The default project**, which is the oldest project on the account. Every new workspace
+2. **The default project**, which is the oldest project on the account. Every new workspace
    already starts with `General`, so there is always somewhere for the time to go.
    That time is stored under the default project and counts in that project's row in every breakdown and in the session history.
    The API and the CSV export still report it apart, as unattributed seconds.
 
 A project gets a repository when it is made.
-New project, in the desktop app and on the web, lists the repositories the person's own agents worked in that none of their folder links claims yet, and filters them by the name being typed.
+New project, in the Projects group of settings in the desktop app and on the web, lists the repositories the person's own agents worked in that none of their folder links claims yet, and filters them by the name being typed.
 Picking one names the project after the repository, and the name stays editable.
 Creating it makes the project and a folder link for that repository's root and remote together, so that repository's agent time lands on the new project from the next shift on.
 Typing a name and picking nothing makes a plain project, as before.
 The list reads only the person's own agents, whatever their role, so nobody is ever offered a teammate's repository or shown its folder.
 A folder link is the person's own, because attribution reads only the uploader's links, so a teammate's link never claims anyone else's repository.
 Earlier sessions keep the project they were filed under when they arrived: nothing moves them when a link is added, unless an operator re-runs the attribution backfill, which `DEPLOY.md` describes.
-On the desktop a project made from a repository is not pinned, because a pin would file every other hour there too.
+Neither app asks where time goes: the desktop once had a picker that pinned recording to one project, and issue 220 removed it, because working it out with `General` holding the rest is the one answer.
 
 The project cannot change under an open session: when the answer changes, the
 session closes at its last active moment and the next one picks up there. No
@@ -228,9 +227,8 @@ A bar's height is the server's own total, so the chart never adds the halves up.
 Its legend is its filter: each series is a toggle, the last one on stays on, and a series the range has nothing to draw for is not offered.
 A bucket with no token data draws no bar and reads as a dash rather than a zero that never happened.
 Hours are bucketed to the viewer's local midnight-to-midnight calendar, never UTC.
-The dashboard's head holds its one filter, which every card, the chart and the board read under: the range (a preset, or **Custom** days) and, in a workspace with two or more projects, the project.
-A workspace with one project has no project filter, and the page reads All projects.
-With a project picked, **Custom** opens on the project's lifetime, from the day it was created to today.
+The dashboard's head holds its one filter, which every card, the chart and the board read under: the range, a preset or **Custom** days.
+The page always reads every project and has no project filter.
 **All time** is unbounded and has no chart in either app - its full history lives in the CSV export.
 Both apps chart the course of the day on their main screen, and both All-stats overlays chart the range on the dashboard.
 
@@ -385,7 +383,7 @@ reads it directly:
 | Attribution | What it means | Counts as |
 |---|---|---|
 | `agent` | an agent's working directory named the project | attributed |
-| `selected` | the person picked the project | attributed |
+| `selected` | the person pinned the project with the desktop's retired picker; only sessions queued before issue 220 carry it | attributed |
 | `default` | nothing named a project, so it fell to the default | **unattributed** |
 | `manual` | a legacy row from the retired start/stop timer | attributed |
 
@@ -399,18 +397,13 @@ bucket is the unattributed one.
 
 ### The project scope
 
-The web dashboard's project scope — **All Projects** or one project — filters
-the leaderboard, member stats, the dashboard's agent shifts, the session list, and the CSV export
-at the query layer. The **Unassigned** scope is retired from the picker, so a stored one reads
-as **All Projects**.
-The scope is picked from the **Change** link in the web dashboard's filing header or from the
-project in the All-stats dashboard's filter, and it narrows that page's own Today card as well
-as everything in All stats.
-The scope and the time range live per member in `user_view_preferences`, read and written
-through `GET/PUT /me/preferences` by the web dashboard alone; the desktop All stats overlay's
-project filter is not saved and opens on **All projects** each time the app starts, and its
-filing header pins which project *recording* files under, which is
-a machine-local setting the browser has no equivalent of. Each surface keeps its own time range, because the desktop's calendar "this
+The reports API still takes a project scope - **All Projects** or one project - that filters
+the leaderboard, member stats, agent shifts, the session list and the CSV export at the query
+layer, and installed desktop builds from before issue 220 still send one.
+No screen offers it any more: both apps read every project, on the main screen and in All stats.
+The time range lives per member in `user_view_preferences`, read and written through
+`GET/PUT /me/preferences` by the web dashboard alone, which saves the range only and ignores a
+scope stored before. Each surface keeps its own time range, because the desktop's calendar "this
 week" and the web's rolling "7d" are different questions.
 
 **Legacy rows are untouched.** Every session recorded by the old manual timer
@@ -595,7 +588,7 @@ A pnpm workspace. Contracts flow down; nothing flows back up.
 | **`packages/database`** | Drizzle schema, SQL migrations, the connection factory, the migration runner, and the journal comparison `/health` answers from. |
 | **`apps/api`** | Hono API: env validation, Neon Auth JWT verification, services (sessions, activity, agent sessions, attribution, reports), Drizzle repositories, CSV export. |
 | **`apps/desktop`** | The tray app. React UI over a Tauri 2 Rust host: `monitor.rs` (activity), `spool.rs` (shared with the helper binaries), `uploader.rs`, `recovery.rs`, the All stats overlay, and the `siqshift-hook` and `siqshift-browser-host` bin targets. |
-| **`apps/web`** | The dashboard, laid out as the desktop app's own screen: sign-up/sign-in, the forgot-password and reset-password pages, the filing header, today's clock and Today card, the All-stats overlay (the one-page dashboard and session history), settings (projects, team, sign out), installer downloads. |
+| **`apps/web`** | The dashboard, laid out as the desktop app's own screen: sign-up/sign-in, the forgot-password and reset-password pages, today's clock and Today card, the All-stats overlay (the one-page dashboard and session history), settings (projects, team, sign out), installer downloads. |
 | **`apps/browser-extension`** | The Manifest V3 browser extension: matches the active tab against the user's URL rules locally and reports only the verdict to the desktop's native-messaging host. |
 
 Routes stay thin, services own the rules, repositories own SQL. Every service is tested
@@ -701,7 +694,7 @@ organization are derived from verified claims, never from the request body.
 | `GET` | `/reports/workspace` | the caller's workspace in one read, every sum made on the server: team totals, the hourly graph, projects, agent runtimes, and the members ranked as the leaderboard ranks them; takes the leaderboard's range and scope only |
 | `GET` | `/reports/agent-shifts/rows` | one codebase group's shifts, a page at a time; `groupKey` names the group the aggregate returned |
 | `GET` | `/me/stats` | the caller's totals per project, per app, and per agent; an optional `?userId=` opens a teammate's |
-| `GET` `PUT` | `/me/preferences` | the web dashboard's scope+range view state |
+| `GET` `PUT` | `/me/preferences` | the saved view state; the web dashboard reads and writes its range only, and no screen reads the scope |
 | `PUT` `DELETE` | `/me/picture` | upload or remove the caller's own picture: raw JPEG, PNG or WebP bytes up to 128 KiB, the type read from the bytes rather than the header; answers the signed-in user with the picture's new `pictureVersion` |
 | `GET` | `/users/:userId/picture` | a workspace member's picture; cached for good under `?v=<pictureVersion>` and revalidated without it; `404` for a member without one and for anyone outside the workspace |
 | `GET` | `/agents` | the org's roster of agent identities |
@@ -885,7 +878,7 @@ Behavior first, plumbing second:
   attributed/unattributed split. No database required.
 - **PostgreSQL integration tests** cover migrations and database-level invariants, and skip
   cleanly unless `TEST_DATABASE_URL` points at a disposable branch. Never point them at production.
-- **React Testing Library** covers the recording card, the project override, the stats views,
+- **React Testing Library** covers the recording card, New project, the stats views,
   and every state of the "what's recorded" panel.
 - **Rust tests** are pure: the clock and the activity source are injected as traits, so the
   OS calls never run under them. The session tracker is driven tick by tick, exactly as the
@@ -925,8 +918,8 @@ still designed and not started. What's deliberately not built yet:
   instead of app icons, and the browser extension is added from its store page by hand:
   macOS browsers take the force-install policy only from device management.
 - **A foreground process name alone names no project.** It proves the machine was working, not
-  what it was working on; only an agent's working directory, a matched browser rule, or a pinned
-  project names one, and time with none of those lands in the default project and counts in
+  what it was working on; only an agent's working directory or a matched browser rule
+  names one, and time with none of those lands in the default project and counts in
   that project's row, while the API and the CSV export report it as unattributed.
 - **One project at a time.** Concurrent agent sessions in different projects do not split a
   session; the last one to report wins, and the boundary between them is a session close.
