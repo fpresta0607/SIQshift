@@ -453,4 +453,138 @@ describe("web client", () => {
     // Assert
     expect(live.people[0]?.sessions[0]?.state).toBe(expected);
   });
+
+  describe("password reset", () => {
+    const resetCalls = (fetchMock: ReturnType<typeof clientWith>["fetchMock"]) => fetchMock.mock.calls;
+
+    it("asks for a reset link with exactly the email and the page to come back to", async () => {
+      // Arrange
+      const { client, fetchMock } = clientWith(async () => jsonResponse({ status: true }));
+
+      // Act
+      await client.requestPasswordReset("alex@example.com", "https://app.example.com/reset-password");
+
+      // Assert
+      expect(resetCalls(fetchMock)).toHaveLength(1);
+      const [url, init] = resetCalls(fetchMock)[0]!;
+      expect(url).toBe(`${authBaseUrl}/request-password-reset`);
+      expect(init?.method).toBe("POST");
+      expect(init?.credentials).toBe("include");
+      expect((init?.headers as Record<string, string>)["content-type"]).toBe("application/json");
+      expect(JSON.parse(String(init?.body))).toEqual({
+        email: "alex@example.com",
+        redirectTo: "https://app.example.com/reset-password",
+      });
+    });
+
+    it("sets a new password with exactly the new password and the token", async () => {
+      // Arrange
+      const { client, fetchMock } = clientWith(async () => jsonResponse({ status: true }));
+
+      // Act
+      await client.resetPassword({ token: "reset-token-1", newPassword: "a-new-long-password" });
+
+      // Assert
+      const [url, init] = resetCalls(fetchMock)[0]!;
+      expect(url).toBe(`${authBaseUrl}/reset-password`);
+      expect(init?.method).toBe("POST");
+      expect(init?.credentials).toBe("include");
+      expect((init?.headers as Record<string, string>)["content-type"]).toBe("application/json");
+      expect(JSON.parse(String(init?.body))).toEqual({ newPassword: "a-new-long-password", token: "reset-token-1" });
+    });
+
+    it("sends neither the password nor the token anywhere but the auth host", async () => {
+      // Arrange
+      const { client, fetchMock } = clientWith(async () => jsonResponse({ status: true }));
+
+      // Act
+      await client.requestPasswordReset("alex@example.com", "https://app.example.com/reset-password");
+      await client.resetPassword({ token: "reset-token-1", newPassword: "a-new-long-password" });
+
+      // Assert
+      for (const [url, init] of resetCalls(fetchMock)) {
+        expect(String(url).startsWith(authBaseUrl)).toBe(true);
+        expect((init?.headers as Record<string, string>).authorization).toBeUndefined();
+      }
+    });
+
+    it.each([
+      {
+        label: "a rate limit on the request",
+        call: (client: ReturnType<typeof createClient>) => client.requestPasswordReset("alex@example.com", "https://app.example.com/reset-password"),
+        status: 429,
+        code: undefined,
+        kind: "transient",
+        message: "Too many attempts. Wait a minute and try again.",
+      },
+      {
+        label: "a rate limit on the reset",
+        call: (client: ReturnType<typeof createClient>) => client.resetPassword({ token: "t", newPassword: "a-new-long-password" }),
+        status: 429,
+        code: undefined,
+        kind: "transient",
+        message: "Too many attempts. Wait a minute and try again.",
+      },
+      {
+        label: "an expired or used token",
+        call: (client: ReturnType<typeof createClient>) => client.resetPassword({ token: "t", newPassword: "a-new-long-password" }),
+        status: 400,
+        code: "INVALID_TOKEN",
+        kind: "auth",
+        message: "This reset link has expired or was already used.",
+      },
+      {
+        label: "a password that is too short",
+        call: (client: ReturnType<typeof createClient>) => client.resetPassword({ token: "t", newPassword: "short" }),
+        status: 400,
+        code: "PASSWORD_TOO_SHORT",
+        kind: "validation",
+        message: "Choose a password of at least 8 characters.",
+      },
+      {
+        label: "a password that is too long",
+        call: (client: ReturnType<typeof createClient>) => client.resetPassword({ token: "t", newPassword: "x".repeat(200) }),
+        status: 400,
+        code: "PASSWORD_TOO_LONG",
+        kind: "validation",
+        message: "Choose a password of at most 128 characters.",
+      },
+    ])("reads $label as a $kind failure", async ({ call, status, code, kind, message }) => {
+      // Arrange
+      const { client } = clientWith(async () => jsonResponse(code === undefined ? {} : { code }, status));
+
+      // Act
+      const failure = await call(client).catch((error: unknown) => error);
+
+      // Assert
+      expect(failure).toBeInstanceOf(ClientError);
+      expect(failure).toMatchObject({ kind, message });
+    });
+
+    it.each([
+      { label: "the request", call: (client: ReturnType<typeof createClient>) => client.requestPasswordReset("alex@example.com", "https://app.example.com/reset-password") },
+      { label: "the reset", call: (client: ReturnType<typeof createClient>) => client.resetPassword({ token: "t", newPassword: "a-new-long-password" }) },
+    ])("says the service cannot be reached when $label never arrives", async ({ call }) => {
+      // Arrange
+      const { client } = clientWith(async () => {
+        throw new TypeError("network down");
+      });
+
+      // Act and Assert
+      await expect(call(client)).rejects.toMatchObject({ kind: "transient", message: "Cannot reach the sign-in service." });
+    });
+
+    it("refuses both calls without account services, sending nothing", async () => {
+      // Arrange
+      const fetchMock = vi.fn();
+      const client = createClient({ authBaseUrl: undefined, apiBaseUrl, fetch: fetchMock });
+
+      // Act and Assert
+      await expect(client.requestPasswordReset("alex@example.com", "https://app.example.com/reset-password"))
+        .rejects.toMatchObject({ kind: "transient" });
+      await expect(client.resetPassword({ token: "t", newPassword: "a-new-long-password" }))
+        .rejects.toMatchObject({ kind: "transient" });
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+  });
 });

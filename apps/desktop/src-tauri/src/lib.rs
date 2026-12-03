@@ -557,6 +557,19 @@ async fn permission_open_settings(permission_id: String) -> ApiResult<()> {
         .map_err(|_| BridgeError::unknown("System Settings could not be opened."))
 }
 
+const PASSWORD_RESET_URL: &str = "https://siqshift.siqstack.com/forgot-password";
+
+/// The sign-in screen's [Forgot password?] link. It takes no argument, so the
+/// webview can only ever open this one address.
+#[tauri::command]
+async fn open_password_reset() -> ApiResult<()> {
+    open_url(PASSWORD_RESET_URL).map_err(|_| {
+        BridgeError::unknown(
+            "The password reset page could not be opened. Visit siqshift.siqstack.com/forgot-password in your browser.",
+        )
+    })
+}
+
 /// Opens a URL in the OS default browser. Hand-rolled rather than a new
 /// dependency: the app targets one desktop at a time and these three
 /// invocations cover it.
@@ -1377,6 +1390,7 @@ pub fn run() {
             browser_status,
             browser_repair,
             browser_open_store,
+            open_password_reset,
             permissions_status,
             app_is_translocated,
             update_is_failing,

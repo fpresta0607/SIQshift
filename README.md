@@ -595,7 +595,7 @@ A pnpm workspace. Contracts flow down; nothing flows back up.
 | **`packages/database`** | Drizzle schema, SQL migrations, the connection factory, the migration runner, and the journal comparison `/health` answers from. |
 | **`apps/api`** | Hono API: env validation, Neon Auth JWT verification, services (sessions, activity, agent sessions, attribution, reports), Drizzle repositories, CSV export. |
 | **`apps/desktop`** | The tray app. React UI over a Tauri 2 Rust host: `monitor.rs` (activity), `spool.rs` (shared with the helper binaries), `uploader.rs`, `recovery.rs`, the All stats overlay, and the `siqshift-hook` and `siqshift-browser-host` bin targets. |
-| **`apps/web`** | The dashboard, laid out as the desktop app's own screen: sign-up/sign-in, the filing header, today's clock and Today card, the All-stats overlay (the one-page dashboard and session history), settings (projects, team, sign out), installer downloads. |
+| **`apps/web`** | The dashboard, laid out as the desktop app's own screen: sign-up/sign-in, the forgot-password and reset-password pages, the filing header, today's clock and Today card, the All-stats overlay (the one-page dashboard and session history), settings (projects, team, sign out), installer downloads. |
 | **`apps/browser-extension`** | The Manifest V3 browser extension: matches the active tab against the user's URL rules locally and reports only the verdict to the desktop's native-messaging host. |
 
 Routes stay thin, services own the rules, repositories own SQL. Every service is tested

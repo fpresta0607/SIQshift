@@ -116,11 +116,17 @@ async function apiErrorMessage(response: Response): Promise<string | undefined> 
 function classifyAuth(status: number, code?: string): ClientError {
   if (status === 401 || status === 403) return new ClientError("auth", "Incorrect email or password.");
   if (status === 400 || status === 422) {
+    if (code === "INVALID_TOKEN") {
+      return new ClientError("auth", "This reset link has expired or was already used.");
+    }
     if (code === "USER_ALREADY_EXISTS") {
       return new ClientError("validation", "That email already has an account. Sign in instead.");
     }
     if (code === "PASSWORD_TOO_SHORT") {
       return new ClientError("validation", "Choose a password of at least 8 characters.");
+    }
+    if (code === "PASSWORD_TOO_LONG") {
+      return new ClientError("validation", "Choose a password of at most 128 characters.");
     }
     if (code === "INVALID_EMAIL") {
       return new ClientError("validation", "That does not look like an email address. Check it and try again.");
@@ -259,6 +265,25 @@ export function createClient(config: ClientConfig) {
           ...(input.workspaceName === undefined ? {} : { workspaceName: input.workspaceName }),
         }),
       });
+    },
+
+    /** Neon Auth answers 200 whether or not the email has an account, so the caller cannot learn which. */
+    async requestPasswordReset(email: string, redirectTo: string): Promise<void> {
+      const response = await authRequest("/request-password-reset", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email, redirectTo }),
+      });
+      if (!response.ok) throw classifyAuth(response.status, await authErrorCode(response));
+    },
+
+    async resetPassword(input: { token: string; newPassword: string }): Promise<void> {
+      const response = await authRequest("/reset-password", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ newPassword: input.newPassword, token: input.token }),
+      });
+      if (!response.ok) throw classifyAuth(response.status, await authErrorCode(response));
     },
 
     async signOut(): Promise<void> {

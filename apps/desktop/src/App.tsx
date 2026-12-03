@@ -1063,6 +1063,15 @@ export const App = ({ bridge = defaultBridge }: AppProps) => {
     }
   };
 
+  const openPasswordReset = async (): Promise<void> => {
+    setAuthError(undefined);
+    try {
+      await bridge.openPasswordReset();
+    } catch (error: unknown) {
+      setAuthError(bridgeError(error).message);
+    }
+  };
+
   const applyStatus = (status: MonitorStatus): void => setMonitorStatus(status);
 
   /// Copies the invite code and says so on the button itself, which is the
@@ -1446,6 +1455,11 @@ export const App = ({ bridge = defaultBridge }: AppProps) => {
                 {authBusy ? (isSignUp ? "Creating account…" : "Signing in…") : (isSignUp ? "Create account" : "Sign in")}
               </button>
             </form>
+            {!isSignUp && (
+              <button className="link-button" type="button" disabled={authBusy} onClick={() => void openPasswordReset()}>
+                Forgot password?
+              </button>
+            )}
             <button
               className="link-button"
               type="button"

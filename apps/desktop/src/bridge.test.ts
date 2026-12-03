@@ -867,6 +867,17 @@ describe("defaultBridge", () => {
     ]);
   });
 
+  it("opens the password reset page through a command that takes no address", async () => {
+    // Arrange
+    invoke.mockResolvedValueOnce(null);
+
+    // Act
+    await defaultBridge.openPasswordReset();
+
+    // Assert
+    expect(invoke).toHaveBeenLastCalledWith("open_password_reset", undefined);
+  });
+
   it.each([
     ["an unknown permission", [{ id: "screen-recording", state: "granted" }]],
     ["an unknown state", [{ id: "login-item", state: "maybe" }]],

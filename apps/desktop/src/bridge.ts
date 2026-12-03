@@ -476,6 +476,9 @@ export interface TimerBridge {
   permissionDecline(permissionId: PermissionId): Promise<PermissionStatus[]>;
   /// Opens the System Settings pane that holds the grant.
   permissionOpenSettings(permissionId: PermissionId): Promise<void>;
+  /// Opens the web password reset page in the system browser. It takes no
+  /// address, so the webview cannot ask the host to open any other.
+  openPasswordReset(): Promise<void>;
   /// Whether macOS runs this launch from a temporary App Translocation copy,
   /// which cannot start at login; false on other platforms.
   appIsTranslocated(): Promise<boolean>;
@@ -1258,6 +1261,7 @@ export const defaultBridge: TimerBridge = {
   permissionRequest: (permissionId) => invokeDecoded("permission_request", decodePermissionStatusList, { permissionId }),
   permissionDecline: (permissionId) => invokeDecoded("permission_decline", decodePermissionStatusList, { permissionId }),
   permissionOpenSettings: (permissionId) => invokeDecoded("permission_open_settings", decodeVoid, { permissionId }),
+  openPasswordReset: () => invokeDecoded("open_password_reset", decodeVoid),
   appIsTranslocated: () => invokeDecoded("app_is_translocated", boolean),
   updateIsFailing: () => invokeDecoded("update_is_failing", boolean),
   sessionSelectProject: (projectId) => invokeDecoded("session_select_project", decodeMonitorStatus, { projectId }),
