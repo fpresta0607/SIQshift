@@ -66,8 +66,12 @@ jobs:
           key: ${{ steps.chromium-deps-key.outputs.key }}
       # dpkg installs the cached packages as they are. apt would take each
       # package from the mirrors' index instead and fail without a download.
+      # dpkg unpacks them in name order, so a cached package newer than the
+      # image's may replace one that an installed package still pins.
+      # --auto-deconfigure lets dpkg set that package aside until its own
+      # newer version, in the same set, is installed.
       - if: steps.chromium-deps-cache.outputs.cache-hit == 'true'
-        run: sudo dpkg -i "$RUNNER_TEMP"/chromium-debs/*.deb
+        run: sudo dpkg -i --auto-deconfigure "$RUNNER_TEMP"/chromium-debs/*.deb
       - if: steps.chromium-deps-cache.outputs.cache-hit != 'true'
         run: |
           debs="$RUNNER_TEMP/chromium-debs"
