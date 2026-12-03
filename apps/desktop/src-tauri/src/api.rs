@@ -778,10 +778,10 @@ pub struct MeStatsAgentSplit {
     pub duration_seconds: u64,
 }
 
-/// The dashboard view state both surfaces share. Only `scope` is synchronised:
-/// the two surfaces offer different ranges on purpose (this app's "this week"
-/// is a calendar week, the dashboard's "7d" is a rolling one), so each keeps
-/// its own while the project scope follows you between them.
+/// The server's saved dashboard view state. This app's screens read none of
+/// it: no screen offers a project scope since issue 220, and the two surfaces
+/// offer different ranges on purpose (this app's "this week" is a calendar
+/// week, the dashboard's "7d" is a rolling one).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ViewPreferences {

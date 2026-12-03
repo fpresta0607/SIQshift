@@ -383,7 +383,7 @@ reads it directly:
 | Attribution | What it means | Counts as |
 |---|---|---|
 | `agent` | an agent's working directory named the project | attributed |
-| `selected` | the person picked the project | attributed |
+| `selected` | the person pinned the project with the desktop's retired picker; only sessions queued before issue 220 carry it | attributed |
 | `default` | nothing named a project, so it fell to the default | **unattributed** |
 | `manual` | a legacy row from the retired start/stop timer | attributed |
 
@@ -694,7 +694,7 @@ organization are derived from verified claims, never from the request body.
 | `GET` | `/reports/workspace` | the caller's workspace in one read, every sum made on the server: team totals, the hourly graph, projects, agent runtimes, and the members ranked as the leaderboard ranks them; takes the leaderboard's range and scope only |
 | `GET` | `/reports/agent-shifts/rows` | one codebase group's shifts, a page at a time; `groupKey` names the group the aggregate returned |
 | `GET` | `/me/stats` | the caller's totals per project, per app, and per agent; an optional `?userId=` opens a teammate's |
-| `GET` `PUT` | `/me/preferences` | the web dashboard's scope+range view state |
+| `GET` `PUT` | `/me/preferences` | the saved view state; the web dashboard reads and writes its range only, and no screen reads the scope |
 | `PUT` `DELETE` | `/me/picture` | upload or remove the caller's own picture: raw JPEG, PNG or WebP bytes up to 128 KiB, the type read from the bytes rather than the header; answers the signed-in user with the picture's new `pictureVersion` |
 | `GET` | `/users/:userId/picture` | a workspace member's picture; cached for good under `?v=<pictureVersion>` and revalidated without it; `404` for a member without one and for anyone outside the workspace |
 | `GET` | `/agents` | the org's roster of agent identities |

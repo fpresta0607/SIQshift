@@ -273,8 +273,8 @@ export type MeStatsHourlyBucket = {
   agentSeconds: number;
 };
 
-/// The dashboard view state shared with the web app. Only `scope` is
-/// synchronised between surfaces: each offers its own ranges on purpose.
+/// The server's saved dashboard view state. No screen of this app reads it:
+/// no screen offers a scope, and each surface offers its own ranges on purpose.
 export type ViewPreferences = {
   scope: string;
   range: string;
@@ -453,7 +453,7 @@ export interface TimerBridge {
   logout(): Promise<void>;
   /// The caller's workspace: its name and invite code.
   orgOverview(): Promise<OrganizationOverview>;
-  /// The scope shared with the web dashboard.
+  /// The server's saved view state; no screen of this app reads it.
   preferencesGet(): Promise<ViewPreferences>;
   preferencesSet(input: { scope?: string; range?: string }): Promise<ViewPreferences>;
   orgJoin(inviteCode: string): Promise<OrganizationOverview>;
