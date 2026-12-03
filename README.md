@@ -96,6 +96,8 @@ The desktop app is tray-resident by default: closing the window hides it to the
 tray and recording continues, and it registers a login autostart on every launch
 so hours survive a reboot. Quit lives in the tray menu, and a second launch
 surfaces the already-running instance instead of a second monitor.
+On macOS 13 and later System Settings lists the login autostart under Login Items as SIQshift,
+and once it is switched off there, launches leave it off.
 
 On a Mac, an app opened straight from its disk image, or copied into Applications by
 anything but the Finder, runs from a temporary App Translocation copy that is gone once
