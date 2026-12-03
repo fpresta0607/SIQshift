@@ -147,14 +147,16 @@ impl LoginItemService for ServiceManagement {
     fn register_agent(&self) -> Result<(), String> {
         use objc2::msg_send;
         use objc2::rc::Retained;
-        use objc2::runtime::AnyObject;
+        use objc2_foundation::NSError;
 
         self.with_agent(|agent| {
-            let registered: Result<(), Retained<AnyObject>> =
+            let registered: Result<(), Retained<NSError>> =
                 unsafe { msg_send![agent, registerAndReturnError: _] };
             registered.map_err(|error| {
-                let code: isize = unsafe { msg_send![&*error, code] };
-                format!("SMAppService did not register the login agent (error {code})")
+                format!(
+                    "SMAppService did not register the login agent (error {})",
+                    error.code()
+                )
             })
         })
         .unwrap_or_else(|| Err("SMAppService has no login agent to register".to_string()))
