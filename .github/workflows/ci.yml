@@ -137,18 +137,23 @@ jobs:
       # The desktop build's system packages come from the Ubuntu mirrors, so
       # they are cached and a warm run does not reach the mirrors. The key
       # names the runner image and the package list, so a change to either
-      # fetches anew.
+      # misses it. The whole set is 263 MB, more than a trickling mirror
+      # delivers in the tries below, so a miss starts from the last cached set
+      # for this Ubuntu release and fetches only the packages that changed.
       - id: tauri-deps-key
-        run: echo "key=tauri-debs-$ImageOS-$ImageVersion-$(printf '%s' "$TAURI_SYSTEM_PACKAGES" | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "restore-key=tauri-debs-$ImageOS-" >> "$GITHUB_OUTPUT"
+          echo "key=tauri-debs-$ImageOS-$(printf '%s' "$TAURI_SYSTEM_PACKAGES" | sha256sum | cut -c1-16)-$ImageVersion" >> "$GITHUB_OUTPUT"
       - id: tauri-deps-cache
         uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/siqshift-tauri-deps/cache/archives/*.deb
           key: ${{ steps.tauri-deps-key.outputs.key }}
+          restore-keys: ${{ steps.tauri-deps-key.outputs.restore-key }}
       - if: steps.tauri-deps-cache.outputs.cache-hit != 'true'
         run: |
           deps="$RUNNER_TEMP/siqshift-tauri-deps"
-          mkdir -p "$deps/lists/partial" "$deps/cache/archives/partial"
+          mkdir -p "$deps/lists/partial" "$deps/cache/archives/partial" "$deps/probe/partial"
           touch "$deps/status"
           apt_options=(
             -o "Dir::State::Lists=$deps/lists"
@@ -165,6 +170,20 @@ jobs:
           for attempt in 1 2 3; do
             if timeout 120 apt-get update "${apt_options[@]}" &&
               sudo timeout 600 apt-get --download-only --yes install "${apt_options[@]}" "${packages[@]}"; then
+              # A set restored from an older image can hold a package's old
+              # version beside the one just fetched, and the extraction below
+              # must see one version of each. Listed against an empty archive,
+              # apt names every file of the set it resolves now.
+              if ! sudo timeout 90 apt-get --print-uris --yes install "${apt_options[@]}" -o "Dir::Cache::Archives=$deps/probe" "${packages[@]}" > "$deps/uris" ||
+                ! grep "^'" "$deps/uris" > "$deps/current-uris"; then
+                echo "::error title=apt did not list the package set::The desktop build's system packages downloaded, but apt-get --print-uris did not list the set they belong to, so the older files beside them could not be removed. Its output is above."
+                cat "$deps/uris"
+                exit 1
+              fi
+              cut -d' ' -f2 "$deps/current-uris" > "$deps/current"
+              for package in "$deps/cache/archives"/*.deb; do
+                grep -qxF "$(basename "$package")" "$deps/current" || rm -f "$package"
+              done
               exit 0
             fi
             if [ "$attempt" -lt 3 ]; then sleep 60; fi
