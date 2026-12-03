@@ -105,7 +105,7 @@ base64 = "0.22"
 
 # The macOS activity source and permission reads: the frontmost app's name
 # (NSWorkspace), seconds since the last input (CGEventSource), the screen-lock
-# broadcast (CFNotificationCenter), the login item's approval
+# broadcast (CFNotificationCenter), the login item's registration and status
 # (ServiceManagement, through objc2), and process paths (libc). All already sit
 # in the tree through Tauri; the IOKit power and CoreAudio calls are declared
 # by hand in `monitor/macos.rs`.

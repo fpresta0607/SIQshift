@@ -32,7 +32,12 @@
     "active": true,
     "targets": "all",
     "externalBin": ["binaries/siqshift-hook", "binaries/siqshift-browser-host"],
-    "icon": ["icons/icon.ico", "icons/icon.png"]
+    "icon": ["icons/icon.ico", "icons/icon.png"],
+    "macOS": {
+      "files": {
+        "Library/LaunchAgents/com.siqshift.desktop.login.plist": "./macos/com.siqshift.desktop.login.plist"
+      }
+    }
   },
   "plugins": {
     "updater": {
