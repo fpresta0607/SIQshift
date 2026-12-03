@@ -1,3 +1,4 @@
+import { DrizzleQueryError } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 
 import type { AuthenticatedSubject } from "../auth.js";
@@ -36,6 +37,7 @@ class Segments implements Partial<ActivitySegmentRepository> {
   public rowsPerDelete = 7;
   /** Set to make this organization's delete throw, the way a timeout would. */
   public failFor: string | null = null;
+  public failure: Error = new Error("delete timed out");
 
   /** Every candidate request the sweep made, so a test can read the window it asked for. */
   public readonly candidateRequests: { toExclusive: Date; limit: number; startAt: number }[] = [];
@@ -52,7 +54,7 @@ class Segments implements Partial<ActivitySegmentRepository> {
     return this.oldest.get(organizationId) ?? null;
   }
   public async deleteSpansWithin(organizationId: string, from: Date, toExclusive: Date): Promise<number> {
-    if (organizationId === this.failFor) throw new Error("delete timed out");
+    if (organizationId === this.failFor) throw this.failure;
     this.deletes.push({ organizationId, from, toExclusive });
     return this.rowsPerDelete;
   }
@@ -524,5 +526,20 @@ describe("one organization's failure", () => {
       from: day(-300),
       toExclusive: day(-SWEEP_FLOOR_DAYS),
     }]);
+  });
+
+  it("reports a failed query by its statement and code, never the values it was sent", async () => {
+    const statement = 'delete from "activity_segments" where "organization_id" = $1 and "process_name" = $2';
+    const segments = new Segments();
+    segments.organizations = [organization];
+    segments.oldest.set(organization, day(-400));
+    const rollups = new Rollups();
+    rollups.covered.set(organization, { earliest: day(-400), latest: day(-1) });
+    segments.failFor = organization;
+    segments.failure = new DrizzleQueryError(statement, [organization, "acme-merger.exe"], Object.assign(new Error("canceling statement"), { code: "57014" }));
+
+    const passes = await sweepWith(segments, rollups, new Fold(rollups));
+
+    expect(passes[0]?.failed).toBe(`Failed query (57014): ${statement}`);
   });
 });

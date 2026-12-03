@@ -1,4 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { format } from "node:util";
+
+import { DrizzleQueryError } from "drizzle-orm";
+import { describe, expect, it, vi } from "vitest";
 
 import type { AuthenticatedSubject } from "../auth.js";
 import type {
@@ -20,7 +23,7 @@ import type {
 } from "../repositories.js";
 import { createReportService } from "./reports.js";
 import { isSpentDay, planRollupRange, rollupWindow } from "./rollup-ranges.js";
-import { FOLD_MAX_DAYS, createRollupService, foldDay, foldableDays } from "./rollups.js";
+import { FOLD_MAX_DAYS, createRollupService, foldAfterUpload, foldDay, foldableDays, type RollupService } from "./rollups.js";
 import { DAY_MS, RETENTION_DAYS, utcDayStart, utcDaysBetween } from "./utc-days.js";
 
 const ids = {
@@ -291,6 +294,25 @@ describe("folding a day", () => {
       .toBe(row!.activeMs);
     // An agent that ran while nobody was at the keyboard is away time, not active.
     expect(row!.awayMs).toBe(60 * 60 * 1_000);
+  });
+});
+
+describe("folding after an upload", () => {
+  it("keeps a failed query's values out of its log", async () => {
+    const sentValue = "Acme merger review";
+    const failure = new DrizzleQueryError('insert into "user_daily_rollups" ("project_name") values ($1)', [sentValue], new Error("failed"));
+    const refuse = async (): Promise<never> => {
+      throw failure;
+    };
+    const rollups: RollupService = { refresh: refuse, backfill: refuse, fillForward: refuse, refold: refuse };
+    const logError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+    await foldAfterUpload(rollups)(subject, [new Date("2026-08-06T14:00:00.000Z")]);
+
+    const logged = logError.mock.calls.map((call) => format(...call)).join("\n");
+    logError.mockRestore();
+    expect(logged).toContain("daily rollup refresh failed");
+    expect(logged).not.toContain(sentValue);
   });
 });
 
