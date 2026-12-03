@@ -161,8 +161,7 @@ pub struct TimerProject {
     /// One of the built-in icon names; absent from a server that predates them.
     #[serde(default)]
     pub icon: Option<String>,
-    /// When the project was created, for the first day the dashboard's filter
-    /// offers as the project's lifetime.
+    /// When the project was created.
     pub created_at: String,
 }
 

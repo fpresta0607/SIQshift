@@ -878,7 +878,7 @@ Behavior first, plumbing second:
   attributed/unattributed split. No database required.
 - **PostgreSQL integration tests** cover migrations and database-level invariants, and skip
   cleanly unless `TEST_DATABASE_URL` points at a disposable branch. Never point them at production.
-- **React Testing Library** covers the recording card, the project override, the stats views,
+- **React Testing Library** covers the recording card, New project, the stats views,
   and every state of the "what's recorded" panel.
 - **Rust tests** are pure: the clock and the activity source are injected as traits, so the
   OS calls never run under them. The session tracker is driven tick by tick, exactly as the

@@ -5,9 +5,9 @@ import { fileURLToPath } from "node:url";
 import { test, expect, type Page } from "@playwright/test";
 
 /**
- * Pictures of the two screens a pull request about the filing header changes,
- * taken of the real apps with invented data: the main screen with its project
- * picker open, and the All stats page with its date range and project filter.
+ * Pictures of the screens issue 220 changed, taken of the real apps with
+ * invented data: the main screen with no project picker, the All stats page
+ * with its date range and no project filter, and New project in settings.
  *
  * The web app is the preview build with its auth and API origins answered by
  * `page.route`. The desktop app is its real vite bundle served from a fake
