@@ -79,6 +79,12 @@ integration(integrationDescription, () => {
     return response.json();
   }
 
+  async function expectNotFound(pending: Promise<Response>, message: string): Promise<void> {
+    const response = await pending;
+    expect(response.status).toBe(404);
+    expect(await response.json()).toEqual({ error: { code: "not_found", message } });
+  }
+
   beforeAll(async () => {
     if (!databaseUrl) return;
     disposable = await createDisposableTestDatabase(databaseUrl, "workspace_isolation");
@@ -178,9 +184,9 @@ integration(integrationDescription, () => {
   it("refuses another workspace's project, to list, read, change or delete", async () => {
     const outsiderProjects = (await okJson(outsider, "GET", "/projects?includeArchived=true")).projects;
     expect(outsiderProjects.map((project: { id: string }) => project.id)).not.toContain(seeded.projectId);
-    expect((await send(outsider, "GET", `/projects/${seeded.projectId}/usage`)).status).toBe(404);
-    expect((await send(outsider, "PATCH", `/projects/${seeded.projectId}`, { name: "Taken" })).status).toBe(404);
-    expect((await send(outsider, "DELETE", `/projects/${seeded.projectId}`, { reassignTo: null })).status).toBe(404);
+    await expectNotFound(send(outsider, "GET", `/projects/${seeded.projectId}/usage`), "Project not found.");
+    await expectNotFound(send(outsider, "PATCH", `/projects/${seeded.projectId}`, { name: "Taken" }), "Project not found.");
+    await expectNotFound(send(outsider, "DELETE", `/projects/${seeded.projectId}`, { reassignTo: null }), "Project not found.");
 
     expect((await send(owner, "GET", `/projects/${seeded.projectId}/usage`)).status).toBe(200);
     const ownerProjects = (await okJson(owner, "GET", "/projects")).projects;
@@ -190,9 +196,9 @@ integration(integrationDescription, () => {
   it("refuses another workspace's path mappings, and its projects as a mapping target", async () => {
     const outsiderMappings = (await okJson(outsider, "GET", "/path-mappings")).mappings;
     expect(outsiderMappings.map((mapping: { id: string }) => mapping.id)).not.toContain(seeded.mappingId);
-    expect((await send(outsider, "PATCH", `/path-mappings/${seeded.mappingId}`, { pathPrefix: "C:/taken" })).status).toBe(404);
-    expect((await send(outsider, "DELETE", `/path-mappings/${seeded.mappingId}`)).status).toBe(404);
-    expect((await send(outsider, "POST", "/path-mappings", { pathPrefix: "C:/outsider", projectId: seeded.projectId })).status).toBe(404);
+    await expectNotFound(send(outsider, "PATCH", `/path-mappings/${seeded.mappingId}`, { pathPrefix: "C:/taken" }), "Path mapping not found.");
+    await expectNotFound(send(outsider, "DELETE", `/path-mappings/${seeded.mappingId}`), "Path mapping not found.");
+    await expectNotFound(send(outsider, "POST", "/path-mappings", { pathPrefix: "C:/outsider", projectId: seeded.projectId }), "Project not found.");
 
     const ownerMappings = (await okJson(owner, "GET", "/path-mappings")).mappings;
     expect(ownerMappings).toContainEqual(expect.objectContaining({ id: seeded.mappingId }));
@@ -200,12 +206,12 @@ integration(integrationDescription, () => {
 
   it("refuses another workspace's sessions and its projects as a place to record time", async () => {
     const stop = { stoppedAt: new Date().toISOString(), idleSeconds: 0 };
-    expect((await send(outsider, "POST", `/sessions/${seeded.sessionId}/stop`, stop)).status).toBe(404);
-    expect((await send(outsider, "POST", "/sessions", {
+    await expectNotFound(send(outsider, "POST", `/sessions/${seeded.sessionId}/stop`, stop), "Session not found.");
+    await expectNotFound(send(outsider, "POST", "/sessions", {
       clientId: randomUUID(),
       projectId: seeded.projectId,
       deviceId: randomUUID(),
-    })).status).toBe(404);
+    }), "Project not found.");
     const observedClientId = randomUUID();
     const observed = await okJson(outsider, "POST", "/sessions/observed", {
       sessions: [{
@@ -223,10 +229,10 @@ integration(integrationDescription, () => {
   }, 60_000);
 
   it("refuses another workspace's projects and people as report filters, and leaves them out of its own reports", async () => {
-    expect((await send(outsider, "GET", `/reports?projectId=${seeded.projectId}`)).status).toBe(404);
-    expect((await send(outsider, "GET", `/reports?userId=${owner.id}`)).status).toBe(404);
-    expect((await send(outsider, "GET", `/reports/export.csv?projectId=${seeded.projectId}`)).status).toBe(404);
-    expect((await send(outsider, "GET", `/me/stats?userId=${owner.id}`)).status).toBe(404);
+    await expectNotFound(send(outsider, "GET", `/reports?projectId=${seeded.projectId}`), "Project not found.");
+    await expectNotFound(send(outsider, "GET", `/reports?userId=${owner.id}`), "User not found.");
+    await expectNotFound(send(outsider, "GET", `/reports/export.csv?projectId=${seeded.projectId}`), "Project not found.");
+    await expectNotFound(send(outsider, "GET", `/me/stats?userId=${owner.id}`), "User not found.");
     for (const path of ["/reports", "/reports/leaderboard", "/reports/workspace", "/reports/export.csv"]) {
       const response = await send(outsider, "GET", path);
       expect(response.status).toBe(200);
@@ -250,13 +256,13 @@ integration(integrationDescription, () => {
   }, 60_000);
 
   it("serves a member's picture to teammates only", async () => {
-    expect((await send(outsider, "GET", `/users/${owner.id}/picture`)).status).toBe(404);
+    await expectNotFound(send(outsider, "GET", `/users/${owner.id}/picture`), "Picture not found.");
 
     expect((await send(member, "GET", `/users/${owner.id}/picture`)).status).toBe(200);
   }, 60_000);
 
   it("refuses another workspace's project as a saved dashboard scope", async () => {
-    expect((await send(outsider, "PUT", "/me/preferences", { scope: seeded.projectId })).status).toBe(404);
+    await expectNotFound(send(outsider, "PUT", "/me/preferences", { scope: seeded.projectId }), "Project not found.");
 
     expect(await okJson(owner, "PUT", "/me/preferences", { scope: seeded.projectId })).toMatchObject({ scope: seeded.projectId });
   }, 60_000);
@@ -264,9 +270,9 @@ integration(integrationDescription, () => {
   it("refuses another workspace's agents, and leaves merging to administrators", async () => {
     const outsiderAgents = (await okJson(outsider, "GET", "/agents")).agents;
     expect(outsiderAgents.map((agent: { id: string }) => agent.id)).not.toContain(seeded.agentId);
-    expect((await send(outsider, "PATCH", `/agents/${seeded.agentId}`, { name: "Taken" })).status).toBe(404);
-    expect((await send(outsider, "POST", `/agents/${seeded.agentId}/merge`, { loserId: randomUUID() })).status).toBe(404);
-    expect((await send(outsider, "GET", `/agents/${seeded.agentId}/paystub`)).status).toBe(404);
+    await expectNotFound(send(outsider, "PATCH", `/agents/${seeded.agentId}`, { name: "Taken" }), "Agent not found.");
+    await expectNotFound(send(outsider, "POST", `/agents/${seeded.agentId}/merge`, { loserId: randomUUID() }), "Agent not found.");
+    await expectNotFound(send(outsider, "GET", `/agents/${seeded.agentId}/paystub`), "Agent not found.");
     expect((await send(member, "POST", `/agents/${seeded.agentId}/merge`, { loserId: randomUUID() })).status).toBe(403);
 
     const ownerAgents = (await okJson(owner, "GET", "/agents")).agents;
@@ -304,7 +310,7 @@ integration(integrationDescription, () => {
     expect(await okJson(outsider, "POST", "/agent-usage", { usage: [usage(outsiderUsage)] }))
       .toEqual({ accepted: 0, rejected: [{ clientId: outsiderUsage, reason: unknownSessionReason }] });
     await okJson(outsider, "POST", "/agent-sessions", {
-      events: [{ source: SHIFT_SOURCE, externalSessionId: SHIFT_KEY, event: "heartbeat", occurredAt }],
+      events: [{ source: SHIFT_SOURCE, externalSessionId: SHIFT_KEY, event: "heartbeat", occurredAt, cwd: "/repo" }],
     });
 
     const workspaceShifts = await database.client`
