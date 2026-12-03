@@ -99,9 +99,13 @@ for (const width of [375, 1440]) {
   });
 }
 
-test("the desktop sign-in screen carries the forgot password link", async ({ page }) => {
+test("the desktop sign-in screen spans the forgot password link across its panel", async ({ page }) => {
   await page.setViewportSize({ width: 1200, height: 700 });
   await openDesktopSignIn(page);
   await page.screenshot({ path: test.info().outputPath("desktop-sign-in.png") });
-  await expect(page.locator(".sign-in-panel").getByRole("button", { name: "Forgot password?" })).toBeVisible();
+  const panel = page.locator(".sign-in-panel");
+  const form = await panel.locator("form").boundingBox();
+  const link = await panel.getByRole("button", { name: "Forgot password?" }).boundingBox();
+  expect(link!.x).toBeCloseTo(form!.x, 0);
+  expect(link!.width).toBeCloseTo(form!.width, 0);
 });

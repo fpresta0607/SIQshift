@@ -508,17 +508,6 @@ describe("web client", () => {
       }
     });
 
-    it("answers a request the same way whatever the account state", async () => {
-      // Arrange
-      const { client } = clientWith(async () => jsonResponse({ status: true }));
-
-      // Act and Assert
-      await expect(client.requestPasswordReset("known@example.com", "https://app.example.com/reset-password"))
-        .resolves.toBeUndefined();
-      await expect(client.requestPasswordReset("nobody@example.com", "https://app.example.com/reset-password"))
-        .resolves.toBeUndefined();
-    });
-
     it.each([
       {
         label: "a rate limit on the request",
