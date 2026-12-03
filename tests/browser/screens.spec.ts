@@ -321,7 +321,6 @@ async function openDesktop(page: Page): Promise<void> {
       selectedProjectId: null,
     },
     org_overview: { organization: ORGANIZATION },
-    preferences_get: { scope: "all", range: "7d" },
     monitor_status: {
       enabled: true,
       running: true,
