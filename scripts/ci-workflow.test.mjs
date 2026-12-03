@@ -36,6 +36,41 @@ for (const [jobName, job] of Object.entries(workflow.jobs)) {
   }
 }
 
+// The rust job's package cache is keyed on the runner image, and the set it
+// holds is 263 MB. Each new image missed the cache and fetched the whole set,
+// and on 2026-12-03 a trickling mirror delivered half of it in three tries
+// (issue #230). A miss now starts from the last image's packages, so apt
+// fetches only what changed, and the step drops every file outside the set apt
+// resolves now, since the extraction must see one version of each package.
+describe("rust system package cache", () => {
+  const steps = workflow.jobs.rust.steps;
+  const restore = steps.find((step) => step.uses?.startsWith("actions/cache/restore@"));
+  const download = steps.find((step) => typeof step.run === "string" && step.run.includes("--download-only"));
+  // The shell text a step writes to an output, up to the end of its echo.
+  const outputValue = (expression) => {
+    const [, stepId, outputName] = expression.match(/steps\.([\w-]+)\.outputs\.([\w-]+)/);
+    const line = steps.find((step) => step.id === stepId)?.run.split("\n").find((candidate) => candidate.includes(`"${outputName}=`));
+    assert.ok(line, `no step writes ${stepId}.outputs.${outputName}`);
+    return line.slice(line.indexOf(`"${outputName}=`) + outputName.length + 2).replace(/" >> "\$GITHUB_OUTPUT"\s*$/, "");
+  };
+
+  test("a miss on a new runner image restores the last image's packages", () => {
+    const restoreKeys = restore.with["restore-keys"];
+    assert.ok(restoreKeys, "the cache restore has no restore-keys, so a new image fetches the whole set");
+    const key = outputValue(restore.with.key);
+    const restoreKey = outputValue(restoreKeys);
+    assert.match(key, /\$ImageVersion/, "the key no longer names the runner image");
+    assert.doesNotMatch(restoreKey, /\$ImageVersion/, "the restore key names the runner image, so a new image misses it too");
+    assert.ok(key.startsWith(restoreKey), `the restore key ${restoreKey} is not a prefix of the key ${key}, so it never matches a saved set`);
+  });
+
+  test("a miss keeps only the package files apt resolves now", () => {
+    assert.equal(download.if, "steps.tauri-deps-cache.outputs.cache-hit != 'true'");
+    assert.match(download.run, /apt-get --print-uris/, "the download step does not list the current set");
+    assert.match(download.run, /rm -f "\$package"/, "the download step does not remove files outside the current set");
+  });
+});
+
 describe("job timeouts", () => {
   for (const [jobName, job] of Object.entries(workflow.jobs)) {
     test(`${jobName} sets a timeout of at most ${MAX_JOB_TIMEOUT_MINUTES} minutes`, () => {
